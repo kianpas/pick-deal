@@ -1,7 +1,7 @@
 # 02. 아키텍처 설계 (Architecture)
 
 > PickDeal — 전체 아키텍처 / 프론트엔드 화면 구조 / 백엔드 패키지 구조 / 확장 방향
-> 최초 작성: 2026-05-20 · 현재 상태 갱신: 2026-10-05
+> 최초 작성: 2026-05-20 · 현재 상태 갱신: 2026-12-24
 
 ---
 
@@ -157,56 +157,21 @@ frontend/
 ## 5. 백엔드 패키지 구조 (Spring Boot)
 
 > 도메인 중심 + 계층별 하위 패키지(`{domain}/api·application·domain·dto`). 단일 애플리케이션으로 시작한다.
-> 아래는 **현재 구현된 실제 구조**다. 도메인 추가 시 동일한 4계층을 따른다(`AGENTS.md` 참고).
+> 파일 목록은 코드를 기준으로 하고, 이 문서는 패키지의 책임과 경계만 관리한다.
 
-```
-backend/
-└─ src/main/java/com/pickdeal/
-   ├─ PickDealApplication.java          # @SpringBootApplication
-   ├─ common/
-   │  ├─ domain/BaseTimeEntity.java     # 공통 시간 컬럼(생성/수정)
-   │  ├─ response/                      # ApiResponse, PageMetaResponse, ErrorResponse
-   │  └─ error/                         # ErrorCode(enum) + BusinessException 계열
-   │     ├─ ErrorCode.java
-   │     ├─ BusinessException.java
-   │     ├─ ResourceNotFoundException.java
-   │     ├─ DuplicateResourceException.java
-   │     └─ GlobalExceptionHandler.java
-   ├─ config/                           # CorsConfig, SeedDataInitializer
-   ├─ deal/                             # 딜 도메인
-   │  ├─ api/                           # DealController, InternalDealController
-   │  ├─ application/                   # DealService
-   │  ├─ domain/                        # Deal(엔티티), DealRepository, DealStatus
-   │  └─ dto/                           # CreateDealRequest, DealSummary/Detail/ListResponse
-   ├─ source/                           # 출처 도메인 (+ 표시/숨김 설정)
-   │  ├─ api/                           # SourceController
-   │  ├─ application/                   # SourceService
-   │  ├─ domain/                        # Source, SourceVisibility, 각 Repository
-   │  └─ dto/                           # SourceResponse, UpdateSourceVisibilityRequest
-   ├─ keyword/                          # 관심/제외 키워드 도메인 (API 리소스 /api/v1/keywords)
-   │  ├─ api/                           # KeywordController
-   │  ├─ application/                   # KeywordService
-   │  ├─ domain/                        # Keyword(엔티티), KeywordRepository, KeywordType
-   │  └─ dto/                           # CreateKeywordRequest, KeywordResponse
-   └─ collector/
-      ├─ CollectScheduler.java          # 기본 활성, 20분 주기
-      ├─ support/                       # 출처 공통 계약, upsert, HTTP 지원
-      └─ {source}/                      # 출처별 Client, Parser, CollectService, 파싱 결과
-```
+| 패키지 (`com.pickdeal`) | 책임 |
+| --- | --- |
+| `common/` | 공통 시간 컬럼, 응답 봉투(`ApiResponse`), 에러 코드와 전역 예외 처리 |
+| `config/` | CORS, 조회 전용 필터, 수집 수신 인증 필터, 로컬 시드 데이터 |
+| `deal/` | 딜 조회·등록, 교차 출처 그룹화, 조회용 분류, 보관 기간 정리 |
+| `source/` | 출처와 표시/숨김 설정 |
+| `keyword/` | 관심/제외 키워드 |
+| `collector/` | 수집 스케줄러(`CollectScheduler`), 원격 수집 수신(`api/`·`application/`), 공통 지원(`support/`), 출처별 `{source}/` |
 
-- **collector 패키지**에는 `CollectScheduler`, 공통 `collector/support/`, 출처별 `collector/{source}/`의 Client·Parser·CollectService가 있다. 현재 출처 목록은 `docs/05`에서만 관리한다. 별도 worker 분리는 부하가 실제로 필요하게 만들 때 검토한다.
-
-```
-backend/
-└─ src/main/resources/
-   ├─ application.yml                   # 기본 로컬: PostgreSQL + ddl-auto update
-   ├─ application-compose.yml           # Compose: Flyway + ddl-auto validate
-   └─ db/migration/
-      ├─ V1__initial_schema.sql
-      └─ V2__decimal_deal_prices.sql
-```
-
-- 시드 데이터는 `config/SeedDataInitializer`가 담당하며 Compose에서는 비활성화한다. 스키마 변경은 Compose에서 Flyway migration으로 적용한다. 기본 로컬 실행은 Flyway 비활성·`ddl-auto: update`다. 기존 DB에 Compose 프로필을 임의로 적용하지 않으며 전환 절차는 `docs/04`와 `docs/06`을 따른다.
+- `deal`·`source`·`keyword`는 `api/`·`application/`·`domain/`·`dto/` 구조를 따르며 도메인을 추가할 때도 같다(`AGENTS.md`).
+- 로컬 전용 수집 실행점은 `src/collector/java`에 분리하며 서버 bootJar에 포함하지 않는다(`docs/05` §7).
+- 현재 출처 목록은 `docs/05`에서만 관리한다. 별도 worker 분리는 부하가 실제로 필요하게 만들 때 검토한다.
+- 설정은 `src/main/resources/`의 `application.yml`(기본 로컬), `application-compose.yml`(Compose), `management.yml`(운영 지표 노출 범위)로 나눈다. Compose의 스키마 변경은 `db/migration/`에 새 버전 SQL을 추가한다. 기존 DB에 Compose 프로필을 임의로 적용하지 않으며 전환 절차는 `docs/04`와 `docs/06`을 따른다.
 
 ### 5.1 계층 책임
 

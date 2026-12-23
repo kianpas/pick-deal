@@ -1,7 +1,7 @@
 # 04. 데이터베이스 설계 (Database Design)
 
 > PickDeal — DB 테이블 초안 / 인덱스·제약 / PostgreSQL·MySQL 선택 기준 / 시드 전략
-> 최초 작성: 2026-05-20 · 현재 상태 갱신: 2026-09-05
+> 최초 작성: 2026-05-20 · 현재 상태 갱신: 2026-12-24
 > 표준 DBMS: **PostgreSQL**(개발·운영 공통, MySQL 선택 시 5장 참고)
 > **현재 상태**: 기본 로컬 실행은 기존 PostgreSQL `pickdeal` DB와 JPA `ddl-auto: update`를 유지한다. 새 Compose DB는 Flyway + `validate`를 사용한다. 일반 테스트는 H2 `create-drop`, 마이그레이션 전용 테스트는 Flyway + `validate`를 사용한다. 아래 테이블/제약/인덱스는 PostgreSQL 기준이다.
 
@@ -12,7 +12,7 @@
 - MVP는 단일 사용자지만, 설정성 테이블에는 **`user_id`를 미리 둔다**(고정값 사용, 향후 멀티유저 대비).
 - **`source_id + external_id` 유니크 제약**으로 같은 출처의 같은 글 중복 저장을 막는다. 교차 출처는 원본 Deal을 보존하고 nullable `group_id`로 연결한다.
 - 시간 컬럼은 타임존 포함 타입(PostgreSQL `timestamptz`)을 사용한다. 애플리케이션 기준 시간대는 **`Asia/Seoul`(KST)**이며 API 직렬화도 KST로 한다(`docs/03` 1.1). `timestamptz`는 내부적으로 UTC로 저장되더라도 입출력 기준은 KST다.
-- **마이그레이션**: 새 Compose DB는 `compose` 프로필에서 Flyway의 `V1__initial_schema.sql`로 초기화하고 JPA `ddl-auto: validate`로 검증한다. 기본 로컬 실행은 기존 DB 보존을 위해 Flyway를 끄고 `update`를 유지한다. Compose의 스키마 변경은 엔티티와 버전 SQL을 함께 수정한다. 적용된 SQL 파일은 변경하지 않고 다음 버전 파일을 추가한다.
+- **마이그레이션**: 새 Compose DB는 `compose` 프로필에서 Flyway가 `db/migration/`의 SQL을 버전 순서대로 적용하고 JPA `ddl-auto: validate`로 검증한다. 기본 로컬 실행은 기존 DB 보존을 위해 Flyway를 끄고 `update`를 유지한다. Compose의 스키마 변경은 엔티티와 버전 SQL을 함께 수정한다. 적용된 SQL 파일은 변경하지 않고 다음 버전 파일을 추가한다.
 
 ---
 
@@ -168,13 +168,15 @@
 
 ## 4. 목록 조회 처리 (MVP)
 
-현재 `DealRepository.findVisibleDeals`는 활성화된 출처 중 사용자가 숨기지 않은 출처의 Deal을 상태와 관계없이 조회한다. `EXPIRED`와 `SOLD_OUT`도 목록에 포함하며 UI가 상태를 구분한다.
+목록은 활성화된 출처 중 사용자가 숨기지 않은 출처의 Deal을 대상으로 한다. `EXPIRED`와 `SOLD_OUT`도 포함하며 UI가 상태를 구분한다. `source.active = false`인 출처는 기존 Deal까지 목록에서 빠지므로, 수집만 멈출 때는 이 값이 아니라 수집기 설정을 끈다(`docs/06`).
 
 최신순 목록은 출처 표시·`sourceId`·쇼핑몰 조건을 통과한 Deal을 카드 키(`group_id`, 없으면 음수 `id`)로 `group by`하고, 검색어·카테고리·관심/제외 키워드·종료 숨기기를 `having`의 구성원 조건(`max(case ...)`)으로 적용한 뒤 최신 `posted_at`과 카드 키로 정렬해 offset 페이지를 자른다. 같은 조건의 카드 수를 따로 센다. 검색어·키워드는 `lower(...) like`(특수문자 이스케이프)로 대소문자 무시 부분 일치를 적용한다. 측정 시점 데이터 양에서는 인덱스를 추가하지 않았으며, 검색 비용이 문제가 되면 `pg_trgm`을 검토한다. 필터 우선순위와 그룹 단위 동작은 `docs/01` 3.2와 `docs/03` 2.1이 소유한다.
 
+할인율순만 `DealRepository.findVisibleDeals`로 대상 Deal 전체를 읽어 메모리에서 처리하며 현재 화면에서는 쓰지 않는다.
+
 ### 보관 기간
 
-메모리 조회 대상과 저장 용량을 제한하기 위해 `posted_at`이 보관 기간(기본 90일)을 넘은 Deal을 삭제한다. `DealRetentionService`가 한 트랜잭션에서 다음 순서로 실행한다.
+저장 용량과 목록·검색 조회 대상을 제한하기 위해 `posted_at`이 보관 기간(기본 90일)을 넘은 Deal을 삭제한다. `DealRetentionService`가 한 트랜잭션에서 다음 순서로 실행한다.
 
 1. 모든 구성원의 `posted_at`이 기준보다 오래된 그룹의 `group_id` 연결을 끊는다. 최근 구성원이 하나라도 있는 그룹은 오래된 구성원·대표까지 그대로 둔다.
 2. 구성원이 없는 `deal_group`을 삭제한다.

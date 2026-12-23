@@ -2,7 +2,7 @@
 
 > PickDeal — REST API 초안 및 공통 규약
 > 본 문서는 MVP 범위(`docs/01` 3장)에 대응한다. 확장 API는 별도 표기한다.
-> 최초 작성: 2026-05-20 · 현재 상태 확인: 2026-09-05
+> 최초 작성: 2026-05-20 · 현재 상태 확인: 2026-12-24
 > MVP 표의 API는 현재 모두 구현돼 있다. 3차 API는 방향만 기록하며 아직 구현하지 않는다.
 
 ---
@@ -35,15 +35,14 @@
 ```json
 {
   "error": {
-    "code": "DEAL_NOT_FOUND",
-    "message": "해당 딜을 찾을 수 없습니다.",
-    "details": []
+    "code": "NOT_FOUND",
+    "message": "Deal not found: 1024"
   }
 }
 ```
 
-- `code`: 머신이 분기할 수 있는 상수 문자열(스크리밍 스네이크 케이스).
-- `message`: 사용자 노출용 메시지.
+- `code`: 머신이 분기할 수 있는 상수 문자열(스크리밍 스네이크 케이스). 리소스별로 나누지 않고 아래 1.3의 공통 코드만 쓴다. 기준은 `ErrorCode`다.
+- `message`: 원인 설명. 화면 문구로 그대로 노출하는 것을 전제로 하지 않는다.
 - `details`: 필드 검증 오류 등 부가 정보 배열(**선택/예약**). 현재 구현은 사용하지 않으며, 검증 실패 메시지는 `message`에 합쳐 반환한다.
 
 > 구현 메모: 성공/에러는 단일 응답 타입 `ApiResponse{data, meta, error}`에서 비어 있는 필드를 직렬화 시 생략(`@JsonInclude(NON_NULL)`)해 위 두 봉투 형태로 나간다.
@@ -55,14 +54,14 @@
 | 200 | 조회/수정 성공 |
 | 201 | 생성 성공(키워드 등록 등) |
 | 204 | 삭제 성공(본문 없음) |
-| 400 | 잘못된 요청(검증 실패) |
+| 400 | 잘못된 요청(검증 실패) (`BAD_REQUEST`) |
 | 401 | 수집기 토큰 누락·불일치 (`UNAUTHORIZED`) |
 | 403 | 공개 조회 환경에서 쓰기 요청 (`READ_ONLY`) |
 | 404 | 리소스 없음, 없는 경로 (`NOT_FOUND`) |
-| 409 | 충돌(중복 키워드 등) |
-| 405 | 수집 API의 POST 외 메서드 |
-| 413 | 수집 요청 본문 1MiB 초과 |
-| 500 | 서버 오류 |
+| 405 | 수집 API의 POST 외 메서드 (`METHOD_NOT_ALLOWED`) |
+| 409 | 충돌(중복 키워드 등) (`DUPLICATE_RESOURCE`) |
+| 413 | 수집 요청 본문 1MiB 초과 (`PAYLOAD_TOO_LARGE`) |
+| 500 | 서버 오류 (`INTERNAL_ERROR`) |
 
 ### 1.4 페이지네이션 규약
 
@@ -271,7 +270,7 @@ GET /api/v1/deals/{id}
 - `productUrl`은 상세 수집에 성공한 신규 Deal에만 있을 수 있는 nullable 값이다. 없으면 화면은 원문 링크만 제공한다.
 - `sourcePosts`는 같은 `DealGroup`의 출처별 원본 게시글이며 그룹이 없으면 현재 Deal 한 건을 반환한다. 기존 `/deals/{id}` URL과 상단 상세 필드는 요청한 Deal 기준으로 유지한다.
 - 각 `sourcePosts`의 `title`, `price`, `currency`, `shopName`은 해당 게시글의 저장값이다. 가격·판매처·댓글의 미확인은 null이며 출처 간 합산하거나 대표값으로 대체하지 않는다. 게시 시각 내림차순으로 제공한다.
-- 존재하지 않으면 404 + `code: DEAL_NOT_FOUND`.
+- 존재하지 않으면 404 + `code: NOT_FOUND`.
 
 ### 2.4 (선택) 딜 수동 등록 — 내부용
 
@@ -283,7 +282,7 @@ POST /api/v1/internal/deals
 
 요청 본문(주요 필드): `title`, `price`, `originalPrice`, `currency`, `category`, `shopName`, `thumbnailUrl`, `originalUrl`, `productUrl`, `sourceId`, `externalId`, `postedAt`.
 - `shopName`은 100자 이하의 선택값, `productUrl`은 HTTP(S) 형식의 2,000자 이하 선택값이다.
-- `sourceId + externalId` 조합은 유니크. 중복 시 409 + `code: DEAL_DUPLICATED`.
+- `sourceId + externalId` 조합은 유니크. 중복 시 409 + `code: DUPLICATE_RESOURCE`.
 
 ---
 
@@ -319,7 +318,7 @@ PATCH /api/v1/sources/{id}/visibility
 ```
 
 응답: 200 + 갱신된 출처 항목. 설정은 `source_visibility` 테이블(`user_id` 포함)에 저장한다(`docs/04`).
-- 존재하지 않는 출처면 404 + `code: SOURCE_NOT_FOUND`.
+- 존재하지 않는 출처면 404 + `code: NOT_FOUND`.
 
 ---
 
@@ -355,8 +354,8 @@ POST /api/v1/keywords
 ```
 
 - `type`: `INTEREST` | `EXCLUDE`.
-- `keyword`: 공백 trim, 1~50자, 빈 문자열 불가(400 + `code: INVALID_KEYWORD`).
-- 동일 `user_id + keyword + type` 중복 시 409 + `code: KEYWORD_DUPLICATED`.
+- `keyword`: 공백 trim, 1~50자, 빈 문자열 불가(400 + `code: BAD_REQUEST`).
+- 동일 `user_id + keyword + type` 중복 시 409 + `code: DUPLICATE_RESOURCE`.
 - 성공 시 201 + 생성된 항목.
 
 ### 4.3 키워드 삭제
@@ -366,7 +365,7 @@ DELETE /api/v1/keywords/{id}
 ```
 
 - 성공 시 204(본문 없음).
-- 존재하지 않으면 404 + `code: KEYWORD_NOT_FOUND`.
+- 존재하지 않으면 404 + `code: NOT_FOUND`.
 
 ---
 
