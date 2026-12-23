@@ -1,7 +1,7 @@
 # 06. 배포 설계 (Deployment)
 
 > 로컬·Compose 구성과 배포·검증 절차를 관리한다. 남은 작업은 `docs/roadmap.md`를 따른다.
-> 최초 작성: 2026-05-20 · 현재 상태 갱신: 2026-10-21
+> 최초 작성: 2026-05-20 · 현재 상태 갱신: 2026-12-24
 
 ## 확인된 배포 상태 (2026-10-21)
 
@@ -16,7 +16,8 @@
 | 실행 | 같은 서버의 Docker Compose에 backend·PostgreSQL | 위 `docker stats` |
 
 - 저장소에는 backend/PostgreSQL Compose, Flyway, 조회 전용 쓰기 차단, 운영 CORS, 토큰 인증 원격 수집 API, 운영 지표가 구현돼 있다. 구현 여부와 운영 서버의 실제 적용 여부는 구분한다.
-- 서버의 실행 커밋, 운영 지표(PR #82) 반영, 백업·복구, DNS 자동 갱신 여부는 확인 기록이 없다. 아래 설정과 명령은 운영 현황 확인 결과가 아니라 구성 계약과 실행 절차다.
+- 2026-12-24 `docker compose ps`에서 backend·PostgreSQL·Prometheus·Grafana 컨테이너의 실행을 확인했다. 관리 포트 `8081`과 Prometheus·Grafana는 모두 호스트 loopback에만 연결돼 있다.
+- 서버의 실행 커밋, 백업·복구, DNS 자동 갱신 여부는 확인 기록이 없다. 아래 설정과 명령은 운영 현황 확인 결과가 아니라 구성 계약과 실행 절차다.
 - swap이 없으므로 컨테이너를 추가할 때는 메모리 상한을 반드시 지정한다.
 - 구축 과정과 장애 해결은 `docs/notes/2026-09-16-oci-https-setup-incidents.md`를 따른다.
 
@@ -76,7 +77,7 @@ OCI Compute (Ubuntu)
 - frontend는 `next dev`로 실행하고 `NEXT_PUBLIC_API_BASE_URL`로 backend 주소를 받는다.
 - 테스트는 H2 in-memory와 `ddl-auto: create-drop`을 사용하며 수집 scheduler를 끈다.
 - 기본 로컬 실행은 빈 DB에 샘플 데이터를 넣지만 `compose` 프로필에서는 Seed를 끈다.
-- backend Dockerfile, backend/PostgreSQL Compose, Compose 전용 Flyway 초기화가 구현되어 있다. 저장소에 reverse proxy 설정과 CI/CD workflow는 없으며, 호스트에서 별도로 구성한 설정은 직접 확인해야 한다.
+- backend Dockerfile, backend/PostgreSQL Compose, Compose 전용 Flyway 초기화가 구현되어 있다. reverse proxy는 호스트의 Caddy이며 저장소에는 설정 사본(`deploy/Caddyfile`)만 둔다. CI/CD workflow는 없다. 서버의 실제 설정은 직접 확인해야 한다.
 
 ### Backend Docker 이미지
 
@@ -311,7 +312,7 @@ backend:8081 ←(60초마다 수집, Compose 내부 네트워크)─ Prometheus 
 - 운영(ARM64)에서는 반영 후 `docker stats --no-stream`과 Grafana 재시작 횟수로 다시 확인한다.
 - Grafana 데이터 소스와 대시보드는 provisioning으로 파일에서 불러온다. 화면에서 바꾼 대시보드는 저장되지 않으므로 JSON 파일을 수정한다. `grafana_data`를 잃어도 다시 실행하면 대시보드는 복구된다.
 - Grafana는 회원가입·익명 접근·외부 사용 통계 전송·업데이트 확인을 끈다. Caddy로 프록시하지 않는다.
-- 알림 규칙은 아직 두지 않는다. 알림 채널은 `docs/roadmap.md`의 알림 결정을 따른다.
+- 알림 규칙은 아직 없다. 수집 장애 알림은 사용자용 핫딜 알림과 별개 작업이며 `docs/roadmap.md`에서 관리한다. `pickdeal_collect_last_success_seconds`는 재시작 후 첫 성공 전까지 없으므로 "값 없음"도 장애로 다뤄야 한다.
 
 **켜기.** 서버 `.env`에 아래를 추가하고 `docker compose up -d`로 반영한다. `COMPOSE_PROFILES`가 있으면 이후 `up -d`에서도 계속 실행된다.
 
@@ -526,6 +527,35 @@ sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 ```
 
+### 출처별 수집 켜기와 끄기
+
+`COLLECTOR_ENABLED`는 전체 스케줄러를, 아래 값은 출처별 수집을 제어한다. Compose 기본값은 모두 비활성이다.
+
+| 출처 | `.env` | 상태 |
+| --- | --- | --- |
+| 퀘이사존 | `QUASARZONE_COLLECTOR_ENABLED` | 중지(2026-12-24, 403). 허용 여부 확인 전에는 켜지 않는다 |
+| 개드립 | `DOGDRIP_COLLECTOR_ENABLED` | 서버 `.env`에서 활성화 |
+| 쿨엔조이 | `COOLENJOY_COLLECTOR_ENABLED` | 서버 `.env`에서 활성화 |
+| 루리웹 | 없음(`compose.yml`에서 고정 비활성) | 비활성 |
+
+- 수집만 멈출 때는 위 값을 `false`로 두고 `docker compose up -d backend`로 재생성한다. `restart`는 바뀐 환경변수를 반영하지 않는다.
+- DB의 `source.active`를 `false`로 바꾸면 기존 Deal까지 목록에서 사라지므로 수집 중지에 사용하지 않는다.
+
+### 출처가 403/429를 반환할 때
+
+1. 재생성하면 로그와 메모리 지표가 사라지므로 먼저 기록을 남긴다.
+
+```bash
+docker compose logs --no-color backend > ~/backend-before.log
+curl -s http://127.0.0.1:8081/actuator/prometheus | grep last_success
+grep -m1 '수집 실패 \[quasarzone\]' ~/backend-before.log   # 출처 코드를 바꿔 사용
+```
+
+2. 해당 출처만 끄고 재생성한다. 반복 요청이나 재시작으로 해제 여부를 시험하지 않는다.
+3. 1~2분 뒤 `docker compose logs --since=5m backend | grep '핫딜 수집'`에서 해당 출처가 나오지 않고 나머지 출처가 정상인지 확인한다.
+4. robots.txt와 접근 정책을 다시 확인하고 필요하면 사이트에 문의한다. User-Agent 변경·프록시·실행 위치 이동으로 우회하지 않는다.
+5. 원인과 조치를 `docs/notes/`에 남기고 `docs/05`의 출처 상태를 갱신한다.
+
 ### 개드립 OCI 수집 활성화
 
 개드립은 로컬 전송 모드가 아니라 OCI의 기존 서버 스케줄러에서 실행한다.
@@ -537,7 +567,7 @@ DOGDRIP_COLLECTOR_ENABLED=true
 ```
 
 코드 반영 후 저장소 루트에서 `docker compose up -d --build backend`로 재생성한다.
-기존 전체 스케줄러를 켜므로 퀘이사존 등 다른 활성 출처도 실행된다. 동일 출처를 노트북과
+기존 전체 스케줄러를 켜므로 `.env`에서 활성화한 다른 출처도 함께 실행된다. 동일 출처를 노트북과
 OCI 양쪽에서 실행하지 않는다. 루리웹의 기존 Compose 비활성 설정은 유지한다.
 `docker compose logs --since=30m backend`에서 `[dogdrip]` 성공/실패를 확인한다.
 403/429 발생 시 자동으로 최소 24시간 요청을 쉬며 해당 기간에는 앱을 재시작해 재시도하지 않는다.
@@ -552,7 +582,7 @@ OCI 양쪽에서 실행하지 않는다. 루리웹의 기존 Compose 비활성 �
 
 백업 생성 성공만 보지 않고 빈 테스트 DB에 복구할 수 있는지 한 번 확인한다.
 
-현재 운영에는 정기 `pg_dump`·외부 보관·복구 검증 기록이 없다(`docs/roadmap.md` 보류 항목). named volume은 컨테이너 재생성에는 대비하지만 VM·디스크 손실에는 대비하지 못한다.
+현재 운영에는 정기 `pg_dump`·외부 보관·복구 검증 기록이 없다(`docs/roadmap.md` 우선 작업). named volume은 컨테이너 재생성에는 대비하지만 VM·디스크 손실에는 대비하지 못한다.
 Flyway는 성공한 migration을 되돌리지 않으므로, 이전 코드로 롤백할 때는 새 스키마와의 호환성을 먼저 확인한다.
 
 ## 8. 지금 만들지 않는 것
@@ -560,7 +590,7 @@ Flyway는 성공한 migration을 되돌리지 않으므로, 이전 코드로 롤
 - Kubernetes와 다중 인스턴스
 - Redis와 별도 worker
 - 무중단 배포·고가용성 구성
-- 지표 알림·외부 공개 대시보드. Prometheus·Grafana는 내부 접속용으로만 구성했다(§5 지표 저장과 대시보드).
+- 외부 공개 대시보드. Prometheus·Grafana는 내부 접속용으로만 구성했다(§5 지표 저장과 대시보드).
 - 복잡한 CI/CD와 이미지 레지스트리 자동화
 
 운영에서 반복 배포나 장애 대응 비용이 확인되면 필요한 항목부터 추가한다.
