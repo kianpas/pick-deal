@@ -24,11 +24,11 @@ const { DealCard } = await loadTs("../components/deal/DealCard.tsx", {
   "@/components/deal/DealThumbnail": { DealThumbnail: () => null },
 });
 
-function render(commentCount, status = "ACTIVE", sourceCount = 1, matchedKeywords = [], read = false) {
+function render(commentCount, status = "ACTIVE", sourceCount = 1, matchedKeywords = [], read = false, statusStale = undefined) {
   const deal = {
     id: 1, title: "테스트 상품", price: 10000, originalPrice: null, discountRate: null,
     currency: "KRW", shopName: null, thumbnailUrl: null, commentCount, status,
-    sourceCount, sourceNames: ["테스트 출처"], postedAt: "2026-10-03T00:00:00Z", matchedKeywords,
+    sourceCount, sourceNames: ["테스트 출처"], postedAt: "2026-10-03T00:00:00Z", matchedKeywords, statusStale,
   };
   return renderToStaticMarkup(createElement(DealCard, { deal, showThumbnail: false, read }));
 }
@@ -74,4 +74,16 @@ test("읽은 딜은 제목을 흐리게 하고 읽음 라벨을 붙이며, 종�
   assert.match(read, /data-detail-title="true" class="[^"]*text-fg-muted/);
   assert.doesNotMatch(read, /line-through/);
   assert.match(render(null, "EXPIRED", 1, [], true), /text-fg-muted line-through/);
+});
+
+test("오래 확인하지 못한 진행 중 상품만 상태 확인 안 됨을 표시하고 종료처럼 취소선을 긋지 않는다", () => {
+  const stale = render(0, "ACTIVE", 1, [], false, true);
+  assert.match(stale, /상태 확인 안 됨/);
+  assert.doesNotMatch(stale, /line-through/);
+  assert.doesNotMatch(render(0), /상태 확인 안 됨/);
+  for (const [status, label] of [["EXPIRED", "종료"], ["SOLD_OUT", "품절"]]) {
+    const markup = render(0, status, 1, [], false, true);
+    assert.match(markup, new RegExp(label));
+    assert.doesNotMatch(markup, /상태 확인 안 됨/);
+  }
 });

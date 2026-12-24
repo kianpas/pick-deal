@@ -4,13 +4,13 @@ import com.pickdeal.collector.support.CategoryNormalizer;
 import com.pickdeal.collector.support.CollectedDeal;
 import com.pickdeal.collector.support.CollectedProductInfo;
 import com.pickdeal.collector.support.DealUpsertSupport;
+import com.pickdeal.collector.support.DetailTargets;
 import com.pickdeal.collector.support.NewDealDetailSupport;
 import com.pickdeal.collector.support.PagedCollectionSupport;
 import com.pickdeal.collector.support.SourceCollector;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -63,10 +63,10 @@ public class QuasarzoneCollectService implements SourceCollector {
                 parser::parse,
                 item -> normalize(item, now)
         );
-        Set<String> knownIds = properties.maxDetailRequests() > 0
-                ? upsertSupport.knownExternalIds(SOURCE_CODE, deals) : Set.of();
+        DetailTargets targets = properties.maxDetailRequests() > 0
+                ? upsertSupport.detailTargets(SOURCE_CODE, deals) : DetailTargets.NONE_KNOWN;
         deals = detailSupport.enrich(
-                SOURCE_CODE, knownIds, deals, properties.maxDetailRequests(), this::enrichProductInfo);
+                SOURCE_CODE, targets, deals, properties.maxDetailRequests(), this::enrichProductInfo);
 
         return upsertSupport.upsertAll(SOURCE_CODE, SOURCE_NAME, SOURCE_BASE_URL, deals, now);
     }

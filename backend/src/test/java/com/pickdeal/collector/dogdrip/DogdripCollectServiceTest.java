@@ -32,12 +32,12 @@ class DogdripCollectServiceTest {
         verify(client, times(3)).fetchDetailHtml(anyString());
     }
 
-    @Test void failedDetailsStillSaveAndAreNotRetriedOnRecollection() throws Exception {
+    @Test void failedDetailsStillSaveAndAreRetriedOnlyUpToAttemptLimit() throws Exception {
         when(client.fetchListHtml()).thenReturn(DogdripCollectorTest.fixture());
         when(client.fetchDetailHtml(anyString())).thenThrow(new IllegalStateException("HTTP 403"));
         assertThat(service.collect()).isEqualTo(3);
-        assertThat(service.collect()).isZero();
-        verify(client, times(3)).fetchDetailHtml(anyString());
+        for (int i = 0; i < 4; i++) assertThat(service.collect()).isZero();
+        verify(client, times(9)).fetchDetailHtml(anyString());
         var source = sources.findByCode("dogdrip").orElseThrow();
         assertThat(deals.findBySourceIdAndExternalId(source.getId(), "725854470").orElseThrow().getProductUrl()).isNull();
     }

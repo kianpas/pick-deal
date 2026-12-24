@@ -53,6 +53,9 @@
 | `status` | varchar(30) | not null default 'ACTIVE' | `ACTIVE` \| `EXPIRED` \| `SOLD_OUT` |
 | `posted_at` | timestamptz | not null | 출처 게시 시각 |
 | `collected_at` | timestamptz | not null default now() | 최초 수집·등록 시각. 현재 재수집 성공 시각으로 갱신하지 않음 |
+| `last_seen_at` | timestamptz | null | 출처 목록에서 마지막으로 확인한 시각(V4). 재수집마다 갱신. V4 이전 행은 `updated_at`으로 채움. null이면 `collected_at`으로 해석 |
+| `detail_checked_at` | timestamptz | null | 상세 페이지를 정상 확인한 시각(V4). 링크가 없는 글도 확인했으면 기록. V4 이전 행은 상품 URL이 있을 때만 채움 |
+| `detail_attempts` | integer | not null default 0 | 상세 요청 실패 횟수(V4). 3회면 더 요청하지 않음 |
 | `created_at` | timestamptz | not null default now() | 레코드 생성 시각 |
 
 제약/인덱스:

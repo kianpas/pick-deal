@@ -93,6 +93,42 @@ class DealUpsertGroupingTest {
         assertThat(second.getDealGroup()).isSameAs(first.getDealGroup()).isNotNull();
     }
 
+    @Test
+    @DisplayName("뒤늦은 상세는 빈 썸네일과 잘린 제목만 채우고 온전한 값은 덮어쓰지 않는다")
+    void lateDetailFillsOnlyMissingValues() {
+        Source source = upsertSupport.findOrRegisterSource("late-detail", "늦은 상세", "https://late.example.com");
+        var now = OffsetDateTime.now();
+        upsertSupport.upsertAll(source, List.of(
+                late("cut", "보조배터리 20000mAh 고속…", null), late("full", "온전한 제목", "https://img.example.com/old.jpg"),
+                late("other", "앞부분이 다른 제목…", null)), now);
+        assertThat(upsertSupport.detailTargets(source, List.of(late("cut", "x", null))).pendingIds()).containsExactly("cut");
+
+        var later = now.plusHours(1);
+        upsertSupport.upsertAll(source, List.of(
+                late("cut", "보조배터리 20000mAh 고속충전 (무배)", "https://img.example.com/new.jpg").withDetail(CollectedDeal.Detail.SUCCEEDED),
+                late("full", "바뀐 제목", "https://img.example.com/new.jpg").withDetail(CollectedDeal.Detail.SUCCEEDED),
+                late("other", "관계없는 제목", null).withDetail(CollectedDeal.Detail.SUCCEEDED)), later);
+
+        Deal cut = dealRepository.findBySourceIdAndExternalId(source.getId(), "cut").orElseThrow();
+        Deal full = dealRepository.findBySourceIdAndExternalId(source.getId(), "full").orElseThrow();
+        Deal other = dealRepository.findBySourceIdAndExternalId(source.getId(), "other").orElseThrow();
+        assertThat(cut.getTitle()).isEqualTo("[쿠팡] 보조배터리 20000mAh 고속충전 (무배)");
+        assertThat(cut.getThumbnailUrl()).isEqualTo("https://img.example.com/new.jpg");
+        assertThat(cut.getCollectedAt()).isEqualTo(now);
+        assertThat(cut.getLastSeenAt()).isEqualTo(later);
+        assertThat(full.getTitle()).isEqualTo("[쿠팡] 온전한 제목");
+        assertThat(full.getThumbnailUrl()).isEqualTo("https://img.example.com/old.jpg");
+        assertThat(other.getTitle()).isEqualTo("[쿠팡] 앞부분이 다른 제목…");
+        dealRepository.flush();
+        // 상품 링크가 없는 글도 상세를 정상 확인했으면 다시 요청하지 않는다.
+        assertThat(upsertSupport.detailTargets(source, List.of(late("cut", "x", null), late("other", "x", null))).pendingIds()).isEmpty();
+    }
+
+    private static CollectedDeal late(String id, String title, String thumbnail) {
+        return new CollectedDeal(id, "https://late.example.com/" + id, "쿠팡", title, 1_000L, null, null,
+                thumbnail, false, OffsetDateTime.now());
+    }
+
     private static CollectedDeal collected(String externalId) {
         return new CollectedDeal(
                 externalId,

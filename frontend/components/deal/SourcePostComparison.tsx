@@ -8,6 +8,8 @@ const states: Record<DealStatus, { label: string; style: string }> = {
   EXPIRED: { label: "종료", style: "bg-danger-soft text-danger" },
 };
 
+const staleState = { label: "상태 확인 안 됨", style: "bg-surface-2 text-fg-muted" };
+
 export function SourcePostComparison({ posts, currentDealId }: {
   posts: DealSourcePost[];
   currentDealId: number;
@@ -18,7 +20,7 @@ export function SourcePostComparison({ posts, currentDealId }: {
       <p className="text-xs leading-relaxed text-fg-muted">저장된 게시글 기준입니다. 실제 판매 상태와 다를 수 있으며, 댓글 수는 출처별 반응입니다.</p>
       <ul className="divide-y divide-border rounded-xl border border-border bg-surface/40">
         {posts.map((post) => {
-          const state = states[post.status];
+          const state = post.status === "ACTIVE" && post.statusStale ? staleState : states[post.status];
           return (
             <li key={post.dealId} className="grid min-w-0 gap-2 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-4">
               <div className="min-w-0 space-y-1.5">

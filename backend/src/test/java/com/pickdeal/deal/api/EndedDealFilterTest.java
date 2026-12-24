@@ -89,6 +89,35 @@ class EndedDealFilterTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test void marksOnlyUnconfirmedActiveDealsAsStaleWithoutHidingThem() throws Exception {
+        var old = OffsetDateTime.now().minus(Deal.STATUS_STALE_AFTER).minusHours(1);
+        Deal stale = save(source, "1", DealStatus.ACTIVE);
+        stale.markSeen(old);
+        Deal ended = save(source, "2", DealStatus.EXPIRED);
+        ended.markSeen(old);
+        save(source, "3", DealStatus.ACTIVE).markSeen(OffsetDateTime.now().minus(Deal.STATUS_STALE_AFTER).plusHours(1));
+        em.flush();
+        mvc.perform(get("/api/v1/deals").param("sourceId", source.getId().toString()))
+                .andExpect(jsonPath("$.data[?(@.title=='상품 1')].statusStale").value(true))
+                .andExpect(jsonPath("$.data[?(@.title=='상품 2')].statusStale").value(false))
+                .andExpect(jsonPath("$.data[?(@.title=='상품 3')].statusStale").value(false));
+        mvc.perform(get("/api/v1/deals").param("sourceId", source.getId().toString()).param("hideEnded", "true"))
+                .andExpect(jsonPath("$.meta.totalElements").value(2));
+        mvc.perform(get("/api/v1/deals/" + stale.getId()))
+                .andExpect(jsonPath("$.data.statusStale").value(true))
+                .andExpect(jsonPath("$.data.lastSeenAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.sourcePosts[0].statusStale").value(true));
+
+        // 그룹은 최근에 확인한 진행 중 글이 하나라도 있으면 진행 중으로 본다.
+        Source other = sources.save(new Source("다른출처", "https://other.example", "ended-other", true));
+        Deal fresh = save(other, "4", DealStatus.ACTIVE);
+        DealGroup group = groups.save(new DealGroup(stale));
+        stale.joinGroup(group);
+        fresh.joinGroup(group);
+        mvc.perform(get("/api/v1/deals").param("sourceId", source.getId().toString(), other.getId().toString()))
+                .andExpect(jsonPath("$.data[?(@.sourceCount==2)].statusStale").value(false));
+    }
+
     /** Opt-in local H2 + MockMvc comparison, not an OCI/network performance guarantee. */
     @Test
     @EnabledIfEnvironmentVariable(named = "PICKDEAL_FILTER_BENCHMARK", matches = "true")

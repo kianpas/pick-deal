@@ -50,12 +50,19 @@ public class DealUpsertSupport {
 
     /** 상세 요청 전에 필요한 기존 ID만 읽고, 엔티티나 트랜잭션을 HTTP 단계로 넘기지 않는다. */
     @Transactional(readOnly = true)
-    public Set<String> knownExternalIds(String sourceCode, List<CollectedDeal> deals) {
-        if (deals.isEmpty()) return Set.of();
-        List<String> ids = deals.stream().map(CollectedDeal::externalId).distinct().toList();
+    public DetailTargets detailTargets(String sourceCode, List<CollectedDeal> deals) {
         return sourceRepository.findByCode(sourceCode)
-                .map(source -> Set.copyOf(dealRepository.findKnownExternalIds(source.getId(), ids)))
-                .orElseGet(Set::of);
+                .map(source -> detailTargets(source, deals))
+                .orElse(DetailTargets.NONE_KNOWN);
+    }
+
+    @Transactional(readOnly = true)
+    public DetailTargets detailTargets(Source source, List<CollectedDeal> deals) {
+        if (deals.isEmpty()) return DetailTargets.NONE_KNOWN;
+        List<String> ids = deals.stream().map(CollectedDeal::externalId).distinct().toList();
+        return new DetailTargets(
+                Set.copyOf(dealRepository.findKnownExternalIds(source.getId(), ids)),
+                Set.copyOf(dealRepository.findDetailPendingExternalIds(source.getId(), ids, Deal.MAX_DETAIL_ATTEMPTS)));
     }
 
     /** 외부 요청이 끝난 결과만 한 트랜잭션에서 출처 등록·최종 upsert·그룹화한다. */
@@ -98,7 +105,7 @@ public class DealUpsertSupport {
                 boundedOptional(source, "category", deal.category(), 50), deal.commentCount(),
                 boundedOptional(source, "thumbnailUrl", deal.thumbnailUrl(), 1000),
                 deal.ended(), deal.postedAt(),
-                boundedOptional(source, "productUrl", deal.productUrl(), 2000), deal.currency());
+                boundedOptional(source, "productUrl", deal.productUrl(), 2000), deal.currency(), deal.detail());
         if (valid.rawTitle().length() > 300) {
             log.warn("수집 제목이 저장 길이를 초과하여 항목을 건너뜀 [{}]", source.getCode());
             return null;
@@ -153,16 +160,32 @@ public class DealUpsertSupport {
                     if (collected.price() != null) {
                         existing.updateCurrency(collected.currency());
                     }
+                    existing.markSeen(now);
+                    if (collected.detail() == CollectedDeal.Detail.SUCCEEDED) {
+                        existing.fillFromDetail(collected.rawTitle(), collected.thumbnailUrl());
+                    }
+                    recordDetail(existing, collected, now);
                     existing.updateTitleNormHash(
                             DealMatchNormalizer.titleHash(existing.getTitle(), existing.getShopName(), existing.getPrice()));
                     dealGroupingService.groupIfMatched(existing);
                     return false;
                 })
                 .orElseGet(() -> {
-                    Deal saved = dealRepository.save(toDeal(source, collected, status, now));
+                    Deal created = toDeal(source, collected, status, now);
+                    recordDetail(created, collected, now);
+                    Deal saved = dealRepository.save(created);
                     dealGroupingService.groupIfMatched(saved);
                     return true;
                 });
+    }
+
+    /** 원격 수집기처럼 상품 URL을 이미 확인해 보낸 글도 상세를 확인한 것으로 본다. */
+    private void recordDetail(Deal deal, CollectedDeal collected, OffsetDateTime now) {
+        if (collected.detail() == CollectedDeal.Detail.FAILED) {
+            deal.recordDetailFailure();
+        } else if (collected.detail() == CollectedDeal.Detail.SUCCEEDED || hasText(collected.productUrl())) {
+            deal.markDetailChecked(now);
+        }
     }
 
     private Deal toDeal(Source source, CollectedDeal collected, DealStatus status, OffsetDateTime now) {

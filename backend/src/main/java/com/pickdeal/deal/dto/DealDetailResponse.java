@@ -31,7 +31,11 @@ public record DealDetailResponse(
         String externalId,
         OffsetDateTime postedAt,
         OffsetDateTime collectedAt,
-        String status
+        /** 출처 목록에서 마지막으로 확인한 시각. */
+        OffsetDateTime lastSeenAt,
+        String status,
+        /** 진행 중이지만 오래 확인하지 못해 이미 끝났을 수 있는지. */
+        boolean statusStale
 ) {
 
     public static DealDetailResponse from(Deal deal) {
@@ -39,6 +43,7 @@ public record DealDetailResponse(
     }
 
     public static DealDetailResponse from(Deal deal, List<Deal> sourceDeals) {
+        OffsetDateTime now = OffsetDateTime.now();
         return new DealDetailResponse(
                 deal.getId(),
                 deal.getTitle(),
@@ -66,12 +71,14 @@ public record DealDetailResponse(
                         .toList(),
                 sourceDeals.stream()
                         .sorted(Comparator.comparing(Deal::getPostedAt).reversed())
-                        .map(DealSourcePostResponse::from)
+                        .map(sourceDeal -> DealSourcePostResponse.from(sourceDeal, now))
                         .toList(),
                 deal.getExternalId(),
                 deal.getPostedAt(),
                 deal.getCollectedAt(),
-                deal.getStatus().name()
+                deal.getLastSeenAt(),
+                deal.getStatus().name(),
+                deal.isStatusStale(now)
         );
     }
 }

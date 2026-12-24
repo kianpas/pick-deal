@@ -38,7 +38,7 @@ public class DogdripCollectService implements SourceCollector {
         var deals = parser.parse(html, now);
         var source = transactions.execute(status ->
                 upsertSupport.findOrRegisterSource(sourceCode(), "개드립", "https://www.dogdrip.net"));
-        // HTTP 대기 중 DB 트랜잭션을 유지하지 않는다. 기존 글은 공통 보강기가 제외한다.
+        // HTTP 대기 중 DB 트랜잭션을 유지하지 않는다. 상세 대상은 공통 보강기가 고른다.
         var enriched = detailSupport.enrich(source, deals, properties.maxDetailRequests(), deal -> {
             var info = detailParser.parse(client.fetchDetailHtml(deal.url()));
             return deal.withProductInfo(info.shopName(), info.productUrl());

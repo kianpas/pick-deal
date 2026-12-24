@@ -26,18 +26,22 @@ public record DealSummaryResponse(
         OffsetDateTime postedAt,
         OffsetDateTime collectedAt,
         String status,
+        /** 진행 중이지만 오래 확인하지 못해 이미 끝났을 수 있는지. 그룹은 진행 중 구성원이 모두 그럴 때만 true. */
+        boolean statusStale,
         /** 그룹 구성원 중 하나라도 포함한 관심 키워드(등록 순). 관심 키워드가 없으면 빈 목록. */
         List<String> matchedKeywords
 ) {
 
     public static DealSummaryResponse from(Deal deal) {
-        return from(deal, List.of(deal), deal.getStatus().name(), deal.getPostedAt(), deal.getCollectedAt(), List.of());
+        return from(deal, List.of(deal), deal.getStatus().name(), deal.isStatusStale(OffsetDateTime.now()),
+                deal.getPostedAt(), deal.getCollectedAt(), List.of());
     }
 
     public static DealSummaryResponse from(
             Deal representative,
             List<Deal> members,
             String status,
+            boolean statusStale,
             OffsetDateTime postedAt,
             OffsetDateTime collectedAt,
             List<String> matchedKeywords
@@ -67,6 +71,7 @@ public record DealSummaryResponse(
                 postedAt,
                 collectedAt,
                 status,
+                statusStale,
                 List.copyOf(matchedKeywords)
         );
     }
