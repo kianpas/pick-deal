@@ -43,6 +43,7 @@ async function screen(query = "", readOnly = false) {
     "./SortBar": { SortBar: () => null },
     "./use-read-deals": { useReadDeals: () => new Map() },
     "@/lib/api": {},
+    "@/lib/deal-pages": await loadTs("../lib/deal-pages.ts"),
     "@/lib/format": { formatRelativeTime: () => "방금" },
     "@/lib/ui-events": { SOURCE_VISIBILITY_CHANGED_EVENT: "source-change" },
   });

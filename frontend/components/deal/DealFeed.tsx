@@ -13,6 +13,7 @@ import { DealList } from "./DealList";
 import { SortBar } from "./SortBar";
 import { useReadDeals } from "./use-read-deals";
 import { getDealCategories, getDeals, type DealListParams } from "@/lib/api";
+import { newDeals } from "@/lib/deal-pages";
 import { formatRelativeTime } from "@/lib/format";
 import type { DealCategory, DealSummary, PageMeta } from "@/lib/api-types";
 import { SOURCE_VISIBILITY_CHANGED_EVENT } from "@/lib/ui-events";
@@ -189,7 +190,7 @@ function FilteredDealFeed({ deals, meta, loadFailed, listParams, categories, act
     try {
       const result = await getDeals({ ...listParams, page: nextPage });
       if (generation !== refreshGeneration.current) return;
-      setExtraDeals((prev) => [...prev, ...result.items]);
+      setExtraDeals((prev) => [...prev, ...newDeals([...firstPageDeals, ...prev], result.items)]);
       setNextPage((page) => page + 1);
       setHasNext(result.meta.hasNext);
     } catch {
