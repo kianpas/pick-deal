@@ -2,14 +2,36 @@ import { DealThumbnail } from "@/components/deal/DealThumbnail";
 import { DealShareButton } from "@/components/deal/DealShareButton";
 import { SourcePostComparison } from "@/components/deal/SourcePostComparison";
 import { MarkDealRead } from "@/components/deal/use-read-deals";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ArrowLeft, ExternalLink, Flame } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ApiError, getDeal } from "@/lib/api";
 import type { DealDetail, DealStatus } from "@/lib/api-types";
+import { dealMetadata } from "@/lib/deal-metadata";
 import { formatFullDateTime, formatPrice, splitStoreFromTitle } from "@/lib/format";
 import { listLocation } from "@/lib/list-location";
+
+/** 메타데이터와 본문이 같은 요청 안에서 백엔드를 한 번만 호출하게 한다. */
+const loadDeal = cache(getDeal);
+
+function parseDealId(id: string): number | null {
+  const dealId = Number(id);
+  return Number.isInteger(dealId) && dealId > 0 ? dealId : null;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const dealId = parseDealId((await params).id);
+  if (dealId === null) return {};
+  try {
+    return dealMetadata(await loadDeal(dealId));
+  } catch {
+    // 404와 장애 화면은 본문이 결정한다. 여기서는 기본 제목을 유지한다.
+    return {};
+  }
+}
 
 /** 상태 → 배지 라벨·색. ACTIVE는 평상시라 배지를 숨긴다(null). */
 function statusBadge(status: DealStatus): { label: string; className: string } | null {
@@ -45,12 +67,12 @@ export default async function DealDetailPage({
   const { returnTo } = await searchParams;
   const listHref = listLocation(typeof returnTo === "string" ? returnTo : undefined);
   const { id } = await params;
-  const dealId = Number(id);
-  if (!Number.isInteger(dealId) || dealId <= 0) notFound();
+  const dealId = parseDealId(id);
+  if (dealId === null) notFound();
 
   let deal: DealDetail;
   try {
-    deal = await getDeal(dealId);
+    deal = await loadDeal(dealId);
   } catch (error) {
     // 404 → Next notFound, 그 외(백엔드 다운 등)는 상위 error boundary로 던진다.
     if (error instanceof ApiError && error.status === 404) notFound();

@@ -450,7 +450,7 @@ DELETE /api/v1/keywords/{id}
 
 > 아래는 MVP 구현 대상이 아니다. 확장 단계에서 추가/변경한다.
 
-- **cursor 페이지네이션**: `GET /api/v1/deals?cursor=...&size=...`(`postedAt + 카드 키` 기반 키셋). 목록 처리는 offset 그대로 DB로 옮겼다(2026-10). 다음 페이지를 받는 사이 새 Deal이 수집되면 offset이 밀려 같은 카드가 다시 오거나 건너뛸 수 있으므로, 이 문제를 확인하면 프론트 중복 제거 또는 cursor 전환을 검토한다.
+- **cursor 페이지네이션**: `GET /api/v1/deals?cursor=...&size=...`(`postedAt + 카드 키` 기반 키셋). 목록 처리는 offset 그대로 DB로 옮겼다(2026-10). 다음 페이지를 받는 사이 새 Deal이 수집되면 offset이 밀려 같은 카드가 다시 올 수 있어, 프론트가 이미 표시한 카드(그룹 ID, 없으면 Deal ID)를 제외한다. 삭제·필터 변화로 카드를 건너뛰는 문제가 확인되면 cursor 전환을 검토한다.
 - **알림 구독 API**(2차): 관심 키워드 알림 on/off, 채널 설정.
 - **댓글 요약 조회**(3차): `GET /api/v1/deals/{id}/comment-summary` — collector/AI 결과 노출(`docs/05`).
 - **구매 판단 보조**(3차): `GET /api/v1/deals/{id}/buy-advice`.
