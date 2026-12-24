@@ -16,11 +16,13 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.math.BigDecimal;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 /**
  * 핫딜 한 건. 수집/등록된 딜의 핵심 정보를 담는 애그리거트 루트.
@@ -51,6 +53,12 @@ import lombok.NoArgsConstructor;
         }
 )
 public class Deal extends BaseTimeEntity {
+
+    /** 목록에서 이 기간 넘게 확인하지 못한 진행 중 딜은 상태를 확신할 수 없는 것으로 본다. */
+    public static final Duration STATUS_STALE_AFTER = Duration.ofDays(3);
+
+    /** 상세 요청이 계속 실패하는 글이 요청 상한을 차지하지 않도록 제한하는 횟수. */
+    public static final int MAX_DETAIL_ATTEMPTS = 3;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -128,6 +136,19 @@ public class Deal extends BaseTimeEntity {
     @Column(name = "collected_at", nullable = false)
     private OffsetDateTime collectedAt;
 
+    /** 출처 목록에서 마지막으로 확인한 시각. 이 시각까지의 상태만 확인됐다. */
+    @Column(name = "last_seen_at")
+    private OffsetDateTime lastSeenAt;
+
+    /** 상세 페이지를 정상 확인한 시각. 확인하지 못했으면 null. */
+    @Column(name = "detail_checked_at")
+    private OffsetDateTime detailCheckedAt;
+
+    /** 상세 요청 실패 횟수. */
+    @ColumnDefault("0")
+    @Column(name = "detail_attempts", nullable = false)
+    private int detailAttempts;
+
     public Deal(
             Source source,
             String title,
@@ -166,6 +187,48 @@ public class Deal extends BaseTimeEntity {
         this.status = status;
         this.postedAt = postedAt;
         this.collectedAt = collectedAt;
+        this.lastSeenAt = collectedAt;
+    }
+
+    /** 컬럼 추가 전에 저장된 행은 최초 수집 시각을 마지막 확인 시각으로 본다. */
+    public OffsetDateTime getLastSeenAt() {
+        return lastSeenAt != null ? lastSeenAt : collectedAt;
+    }
+
+    public void markSeen(OffsetDateTime seenAt) {
+        this.lastSeenAt = seenAt;
+    }
+
+    /** 진행 중으로 저장돼 있지만 오래 확인하지 못해 이미 끝났을 수 있는 딜. */
+    public boolean isStatusStale(OffsetDateTime now) {
+        return status == DealStatus.ACTIVE && getLastSeenAt().isBefore(now.minus(STATUS_STALE_AFTER));
+    }
+
+    public void markDetailChecked(OffsetDateTime checkedAt) {
+        this.detailCheckedAt = checkedAt;
+    }
+
+    public void recordDetailFailure() {
+        this.detailAttempts++;
+    }
+
+    /** 뒤늦게 확인한 상세로 비어 있는 썸네일과 목록에서 잘린 제목만 채운다. 온전한 기존 값은 유지한다. */
+    public void fillFromDetail(String fullTitle, String thumbnailUrl) {
+        if (this.thumbnailUrl == null || this.thumbnailUrl.isBlank()) {
+            this.thumbnailUrl = thumbnailUrl;
+        }
+        if (isTruncated(title) && fullTitle != null && !isTruncated(fullTitle)
+                && fullTitle.startsWith(withoutEllipsis(title))) {
+            this.title = fullTitle;
+        }
+    }
+
+    private static boolean isTruncated(String value) {
+        return value.endsWith("…") || value.endsWith("...");
+    }
+
+    private static String withoutEllipsis(String value) {
+        return value.substring(0, value.length() - (value.endsWith("…") ? 1 : 3)).stripTrailing();
     }
 
     /** 재수집 시 변동 가능한 값과 새로 확인된 판매몰 정보를 갱신한다. */

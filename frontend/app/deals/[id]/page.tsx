@@ -33,15 +33,15 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   }
 }
 
-/** 상태 → 배지 라벨·색. ACTIVE는 평상시라 배지를 숨긴다(null). */
-function statusBadge(status: DealStatus): { label: string; className: string } | null {
+/** 상태 → 배지 라벨·색. ACTIVE는 평상시라 배지를 숨기고, 오래 확인하지 못했을 때만 알린다. */
+function statusBadge(status: DealStatus, stale: boolean): { label: string; className: string } | null {
   switch (status) {
     case "SOLD_OUT":
       return { label: "품절", className: "bg-surface-2 text-fg-muted" };
     case "EXPIRED":
       return { label: "종료", className: "bg-danger-soft text-danger" };
     default:
-      return null;
+      return stale ? { label: "상태 확인 안 됨", className: "bg-surface-2 text-fg-muted" } : null;
   }
 }
 
@@ -79,14 +79,14 @@ export default async function DealDetailPage({
     throw error;
   }
 
-  const badge = statusBadge(deal.status);
+  const badge = statusBadge(deal.status, deal.statusStale ?? false);
   const { store: titleStore, title } = splitStoreFromTitle(deal.title);
   const shopName = deal.shopName ?? titleStore;
   const purchaseShopName = shopName?.trim();
   const purchaseLinkLabel = purchaseShopName && purchaseShopName !== "기타"
     ? `${purchaseShopName}에서 보기`
     : "구매처에서 보기";
-  const ended = badge !== null;
+  const ended = deal.status !== "ACTIVE";
   const grouped = deal.sourcePosts.length > 1;
 
   return (
@@ -223,6 +223,7 @@ export default async function DealDetailPage({
           <dl className="rounded-lg border border-border">
             {shopName && <InfoRow label="판매처">{shopName}</InfoRow>}
             <InfoRow label="수집 시각">{formatFullDateTime(deal.collectedAt)}</InfoRow>
+            {deal.lastSeenAt && <InfoRow label="마지막 확인">{formatFullDateTime(deal.lastSeenAt)} <span className="text-xs text-fg-muted">(출처 목록 기준)</span></InfoRow>}
             {!grouped && deal.commentCount !== null && <InfoRow label="댓글">{deal.commentCount}개 <span className="text-xs text-fg-muted">(수집 시점)</span></InfoRow>}
             {deal.category && <InfoRow label="출처 분류"><span className="text-xs text-fg-muted">{deal.category}</span></InfoRow>}
             {(deal.freeShipping || deal.shippingNote) && (

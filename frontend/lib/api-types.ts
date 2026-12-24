@@ -75,6 +75,8 @@ export interface DealSummary {
   /** PickDeal이 수집/등록한 시각. "마지막 수집 N분 전" 표시에 쓴다. */
   collectedAt: string;
   status: DealStatus;
+  /** 진행 중으로 저장돼 있지만 3일 넘게 목록에서 확인하지 못한 딜. 이전 백엔드·복귀 스냅샷에는 없을 수 있다. */
+  statusStale?: boolean;
   /** 그룹 구성원 중 하나라도 포함한 관심 키워드(등록 순). 관심 키워드가 없으면 빈 배열. */
   matchedKeywords: string[];
 
@@ -97,6 +99,8 @@ export interface DealDetail extends DealSummary {
   sourcePosts: DealSourcePost[];
   externalId: string;
   collectedAt: string;
+  /** 출처 목록에서 마지막으로 확인한 시각. 이전 백엔드 응답에는 없을 수 있다. */
+  lastSeenAt?: string;
 }
 
 export interface DealSourcePost {
@@ -112,6 +116,7 @@ export interface DealSourcePost {
   commentCount: number | null;
   postedAt: string;
   status: DealStatus;
+  statusStale?: boolean;
 }
 
 // ---- 출처 (Source) ----

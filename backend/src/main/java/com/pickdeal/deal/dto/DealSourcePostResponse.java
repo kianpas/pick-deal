@@ -16,10 +16,11 @@ public record DealSourcePostResponse(
         String productUrl,
         Integer commentCount,
         OffsetDateTime postedAt,
-        String status
+        String status,
+        boolean statusStale
 ) {
 
-    public static DealSourcePostResponse from(Deal deal) {
+    public static DealSourcePostResponse from(Deal deal, OffsetDateTime now) {
         return new DealSourcePostResponse(
                 deal.getId(),
                 deal.getSource().getId(),
@@ -32,7 +33,8 @@ public record DealSourcePostResponse(
                 deal.getProductUrl(),
                 deal.getCommentCount(),
                 deal.getPostedAt(),
-                deal.getStatus().name()
+                deal.getStatus().name(),
+                deal.isStatusStale(now)
         );
     }
 }

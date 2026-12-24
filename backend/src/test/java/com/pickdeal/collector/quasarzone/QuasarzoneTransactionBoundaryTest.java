@@ -8,7 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.pickdeal.deal.application.DealGroupingService;
@@ -66,7 +66,7 @@ class QuasarzoneTransactionBoundaryTest {
     }
 
     @Test
-    void recollectionCommitsCommentUpdatesWithoutAnotherDetailRequest() {
+    void recollectionCommitsCommentUpdatesAndRequestsOnlyMissedDetail() {
         String html = fixture("saleinfo-list.html");
         given(client.fetchListHtml(1)).willReturn(html);
         given(client.fetchDetailHtml(anyString())).willReturn(fixture("saleinfo-detail.html"));
@@ -80,7 +80,11 @@ class QuasarzoneTransactionBoundaryTest {
         assertThat(collector.collect()).isZero();
         var source = sources.findByCode("quasarzone").orElseThrow();
         assertThat(deals.findBySourceIdAndExternalId(source.getId(), "1968628").orElseThrow().getCommentCount()).isEqualTo(21);
-        verify(client, never()).fetchDetailHtml(anyString());
+        // 첫 실행에서 상한(1회)에 밀린 글만 다음 실행에서 요청하고, 이후에는 더 요청하지 않는다.
+        verify(client).fetchDetailHtml("https://quasarzone.com/bbs/qb_saleinfo/views/1968628");
+        verify(client, times(1)).fetchDetailHtml(anyString());
+        assertThat(collector.collect()).isZero();
+        verify(client, times(1)).fetchDetailHtml(anyString());
     }
 
     @Test

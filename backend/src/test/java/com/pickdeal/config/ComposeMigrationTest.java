@@ -43,9 +43,16 @@ class ComposeMigrationTest {
         Long sourceId = jdbc.queryForObject("select id from " + schema + ".source", Long.class);
         jdbc.update("insert into " + schema + ".deal (source_id, external_id, title, original_url, posted_at, price)"
                 + " values (?, 'legacy', 'test', 'https://example.com', current_timestamp, 89000)", sourceId);
+        jdbc.update("insert into " + schema + ".deal (source_id, external_id, title, original_url, posted_at, product_url)"
+                + " values (?, 'with-url', 'test', 'https://example.com', current_timestamp, 'https://shop.example')", sourceId);
         var upgrade = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
                 .locations("classpath:db/migration").load();
-        assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(jdbc.queryForObject("select count(*) from " + schema + ".deal where last_seen_at = updated_at and detail_attempts = 0", Long.class))
+                .isEqualTo(2L);
+        assertThat(jdbc.queryForObject("select external_id from " + schema + ".deal where detail_checked_at is null", String.class))
+                .isEqualTo("legacy");
+        jdbc.update("delete from " + schema + ".deal where external_id='with-url'");
         assertThat(jdbc.queryForObject("select price from " + schema + ".deal", java.math.BigDecimal.class))
                 .isEqualByComparingTo("89000");
         jdbc.update("update " + schema + ".deal set price=?, currency='USD'", new java.math.BigDecimal("382.76"));
@@ -59,7 +66,7 @@ class ComposeMigrationTest {
         // 컨텍스트 기동 자체가 compose 프로필의 Hibernate validate 통과를 검증한다.
         assertThat(context.getEnvironment().getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(context.getBeansOfType(SeedDataInitializer.class)).isEmpty();
-        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("4");
         assertThat(dealIndexNames()).contains("idx_deal_product_url", "idx_deal_price");
         for (String table : new String[]{"source", "deal", "deal_group", "keyword", "source_visibility"}) {
             assertThat(jdbc.queryForObject("select count(*) from " + table, Long.class)).isZero();
@@ -82,7 +89,7 @@ class ComposeMigrationTest {
 
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from deal", Long.class)).isEqualTo(2L);
-        assertThat(flyway.info().applied()).hasSize(3);
+        assertThat(flyway.info().applied()).hasSize(4);
     }
 
     private java.util.Set<String> dealIndexNames() throws java.sql.SQLException {

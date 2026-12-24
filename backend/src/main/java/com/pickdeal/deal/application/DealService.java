@@ -363,6 +363,7 @@ public class DealService {
                 group.representative(),
                 group.members(),
                 aggregateStatus(group.members()).name(),
+                isStatusStale(group.members(), OffsetDateTime.now()),
                 latestPostedAt,
                 latestCollectedAt,
                 matchedKeywords(group.members(), interestKeywords)
@@ -377,6 +378,12 @@ public class DealService {
                         .anyMatch(deal -> contains(deal.getTitle(), keyword) || contains(deal.getDescription(), keyword)))
                 .distinct()
                 .toList();
+    }
+
+    /** 최근에 확인한 진행 중 구성원이 하나라도 있으면 카드 상태를 믿을 수 있다. */
+    private boolean isStatusStale(List<Deal> members, OffsetDateTime now) {
+        List<Deal> active = members.stream().filter(deal -> deal.getStatus() == DealStatus.ACTIVE).toList();
+        return !active.isEmpty() && active.stream().allMatch(deal -> deal.isStatusStale(now));
     }
 
     private DealStatus aggregateStatus(List<Deal> members) {

@@ -33,7 +33,7 @@ export function DealCard({ deal, showThumbnail = true, listHref = "/", onOpenDet
   const { store: titleStore, title } = splitStoreFromTitle(deal.title);
   const shopName = deal.shopName ?? titleStore;
   const ended = deal.status !== "ACTIVE";
-  const statusLabel = deal.status === "SOLD_OUT" ? "품절" : deal.status === "EXPIRED" ? "종료" : null;
+  const statusLabel = deal.status === "SOLD_OUT" ? "품절" : deal.status === "EXPIRED" ? "종료" : deal.statusStale ? "상태 확인 안 됨" : null;
   const grouped = deal.sourceCount > 1;
   // 배포 전에 저장된 목록 복귀 스냅샷에는 필드가 없을 수 있다.
   const matchedKeywords = deal.matchedKeywords ?? [];

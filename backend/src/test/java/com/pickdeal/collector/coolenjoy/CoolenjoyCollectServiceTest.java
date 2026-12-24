@@ -92,12 +92,37 @@ class CoolenjoyCollectServiceTest {
         assertThat(deal.getPostedAt()).isEqualTo("2026-10-04T11:15:12+09:00");
     }
 
-    @Test void limitsDetailsAndPreservesListOnFailureWithoutRetryingKnownPosts() throws Exception {
+    @Test void backfillsMissedDetailsInLaterRunsWithinRequestLimit() throws Exception {
+        var ids = java.util.List.of("3563131", "3563132", "3563133", "3563134", "3563135");
+        given(client.fetchListHtml()).willReturn(CoolenjoyListParserTest.feed(ids.stream()
+                .map(id -> CoolenjoyListParserTest.item(id, "[옥션] 아이더 신상 공용…", "36,660원"))
+                .collect(java.util.stream.Collectors.joining())));
+        String detail = CoolenjoyDetailParserTest.fixture();
+        given(client.fetchDetailHtml(org.mockito.ArgumentMatchers.anyString())).willAnswer(invocation -> {
+            String url = invocation.getArgument(0);
+            return detail.replace("3563135", url.substring(url.lastIndexOf('/') + 1));
+        });
+
+        assertThat(collector.collect()).isEqualTo(5);
+        org.mockito.Mockito.verify(client, org.mockito.Mockito.times(3)).fetchDetailHtml(org.mockito.ArgumentMatchers.anyString());
+        assertThat(collector.collect()).isZero();
+        org.mockito.Mockito.verify(client, org.mockito.Mockito.times(5)).fetchDetailHtml(org.mockito.ArgumentMatchers.anyString());
+        assertThat(collector.collect()).isZero();
+        org.mockito.Mockito.verify(client, org.mockito.Mockito.times(5)).fetchDetailHtml(org.mockito.ArgumentMatchers.anyString());
+
+        var source = sources.findByCode("coolenjoy").orElseThrow();
+        for (String id : ids) {
+            var deal = deals.findBySourceIdAndExternalId(source.getId(), id).orElseThrow();
+            assertThat(deal.getTitle()).isEqualTo("[옥션] 아이더 신상 공용 플리스 자켓 36,660원 (무배)");
+            assertThat(deal.getProductUrl()).contains("auction.co.kr");
+            assertThat(deal.getThumbnailUrl()).contains("photo.coolenjoy.co.kr");
+        }
+    }
+
+    @Test void limitsDetailsAndPreservesListOnFailure() throws Exception {
         given(client.fetchListHtml()).willReturn(CoolenjoyListParserTest.fixture());
         given(client.fetchDetailHtml(org.mockito.ArgumentMatchers.anyString())).willThrow(new IllegalStateException("blocked"));
         assertThat(collector.collect()).isEqualTo(25);
-        org.mockito.Mockito.verify(client, org.mockito.Mockito.times(3)).fetchDetailHtml(org.mockito.ArgumentMatchers.anyString());
-        assertThat(collector.collect()).isZero();
         org.mockito.Mockito.verify(client, org.mockito.Mockito.times(3)).fetchDetailHtml(org.mockito.ArgumentMatchers.anyString());
     }
 }
