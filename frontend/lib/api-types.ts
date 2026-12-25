@@ -44,6 +44,12 @@ export interface DealCategory {
 /** 딜 상태 (백엔드 DealStatus). */
 export type DealStatus = "ACTIVE" | "SOLD_OUT" | "EXPIRED";
 
+export interface InterestUpdates {
+  configured: boolean;
+  count: number;
+  cursor: number;
+}
+
 /**
  * 목록 응답 항목 (DealSummaryResponse). 카드 렌더에 필요한 요약 필드.
  * nullable 필드는 `| null`로 표기(백엔드가 null을 보낼 수 있음).

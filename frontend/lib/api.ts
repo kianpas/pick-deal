@@ -7,6 +7,7 @@
 
 import type {
   ApiEnvelope,
+  InterestUpdates,
   CreateKeywordRequest,
   DealDetail,
   DealCategory,
@@ -96,6 +97,12 @@ export interface DealListParams {
   category?: string;
   q?: string;
   hideEnded?: boolean;
+  interestOnly?: boolean;
+}
+
+export async function getInterestUpdates(after: number) {
+  const result = await request<InterestUpdates>(`/api/v1/deals/interest-updates?after=${after}`);
+  return result.data;
 }
 
 export interface DealListResult {
@@ -111,6 +118,7 @@ export async function getDeals(params: DealListParams = {}): Promise<DealListRes
   if (params.sort) search.set("sort", params.sort);
   if (params.category) search.set("category", params.category);
   if (params.q) search.set("q", params.q);
+  search.set("interestOnly", String(params.interestOnly === true));
   if (params.hideEnded) search.set("hideEnded", "true");
   params.sourceId?.forEach((id) => search.append("sourceId", String(id)));
   params.shopName?.forEach((name) => search.append("shopName", name));

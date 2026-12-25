@@ -102,3 +102,19 @@ test("조회 전용 모드에서만 카테고리·판매처 목록을 서버 캐
     assert.equal(sources, undefined);
   }
 });
+
+test("전체와 관심 탭이 더 보기에도 조회 모드와 신규 기준을 전달한다", async () => {
+  const api = await loadApi({ readOnly: true });
+  const fetch = stubFetch(() => json({ data: [] }));
+  try {
+    await api.getDeals();
+    await api.getDeals({ interestOnly: true, page: 2, hideEnded: true });
+    await api.getInterestUpdates(42);
+    const [all, interest, updates] = fetch.calls.map(call => new URL(call.url));
+    assert.equal(all.searchParams.get("interestOnly"), "false");
+    assert.equal(interest.searchParams.get("interestOnly"), "true");
+    assert.equal(interest.searchParams.get("page"), "2");
+    assert.equal(interest.searchParams.get("hideEnded"), "true");
+    assert.equal(updates.search, "?after=42");
+  } finally { fetch.restore(); }
+});

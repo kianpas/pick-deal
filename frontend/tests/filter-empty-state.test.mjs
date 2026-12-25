@@ -55,7 +55,7 @@ async function screen(query = "", readOnly = false) {
       filterCount: countSearchFilters(params),
     })),
     feed: (loadFailed = false) => renderToStaticMarkup(createElement(DealFeed, {
-      deals: [], meta: null, loadFailed, listParams: {}, categories: [],
+      deals: [], meta: null, loadFailed, listParams: { interestOnly: params.get("interest") === "true" }, categories: [],
     })),
   };
 }
@@ -101,7 +101,18 @@ test("조회 실패를 빈 결과로 표시하지 않고 재시도를 제공한�
 test("설정 허용 모드에서만 키워드 관리 링크와 저장 설정 안내를 제공한다", async () => {
   const editable = (await screen()).feed();
   assert.match(editable, /href="\/settings\/keywords"/);
-  assert.match(editable, /관심·제외 키워드와 출처 표시 설정도 목록에 적용됩니다/);
+  assert.match(editable, /제외 키워드와 출처 표시 설정도 목록에 적용됩니다/);
   const readOnly = (await screen("", true)).feed();
   assert.doesNotMatch(readOnly, /settings\/keywords|설정을 확인해/);
+});
+
+test("관심 탭은 검색·복수 출처를 유지하고 기존 복귀 위치는 제거한다", async () => {
+  const html = (await screen("interest=true&q=ssd&sourceId=1&sourceId=2&resume=33")).feed();
+  assert.match(html, /aria-current="page"[^>]*>관심 딜/);
+  assert.match(html, /href="\/\?q=ssd&amp;sourceId=1&amp;sourceId=2"/);
+  assert.doesNotMatch(html, /resume=33/);
+  const location = await loadTs("../lib/list-location.ts");
+  assert.equal(location.listLocation("/?interest=true&resume=33"), "/?interest=true&resume=33");
+  assert.equal(location.resetSearchLocation(new URLSearchParams("interest=true&q=ssd")), "/?interest=true");
+  assert.match((await screen("interest=true")).feed(), /관심 키워드와 일치하는 딜이 없어요/);
 });

@@ -15,6 +15,7 @@ import com.pickdeal.deal.domain.DealStatus;
 import com.pickdeal.deal.domain.ShopFilterNames;
 import com.pickdeal.deal.dto.CreateDealRequest;
 import com.pickdeal.deal.dto.DealDetailResponse;
+import com.pickdeal.deal.dto.InterestUpdates;
 import com.pickdeal.deal.dto.DealListResponse;
 import com.pickdeal.deal.dto.DealSummaryResponse;
 import com.pickdeal.keyword.domain.KeywordType;
@@ -58,13 +59,20 @@ public class DealService {
      */
     @Transactional(readOnly = true)
     public DealListResponse findDeals(int page, int size, String sort, List<Long> sourceIds, String category, String query, List<String> shopNames, boolean hideEnded) {
+        return findDeals(page, size, sort, sourceIds, category, query, shopNames, hideEnded, null);
+    }
+
+    @Transactional(readOnly = true)
+    public DealListResponse findDeals(int page, int size, String sort, List<Long> sourceIds, String category, String query, List<String> shopNames, boolean hideEnded, Boolean interestOnly) {
         if ("discount".equalsIgnoreCase(sort)) {
-            return findDealsInMemory(page, size, sort, sourceIds, category, query, shopNames, hideEnded);
+            return findDealsInMemory(page, size, sort, sourceIds, category, query, shopNames, hideEnded, interestOnly);
         }
         DealCategory selectedCategory = parseCategory(category);
         List<String> queryTerms = queryTerms(query);
         List<String> excludeKeywords = lowerKeywords(KeywordType.EXCLUDE);
         List<Keyword> interestKeywords = keywordRepository.findByUserIdAndTypeOrderByCreatedAtAsc(DEFAULT_USER_ID, KeywordType.INTEREST);
+
+        if (Boolean.TRUE.equals(interestOnly) && interestKeywords.isEmpty()) return emptyPage(page, size);
 
         // 별칭 규칙으로 선택 쇼핑몰에 해당하는 원본 이름을 구해 DB 조건으로 넘긴다.
         List<String> rawShopNames = null;
@@ -90,7 +98,7 @@ public class DealService {
         var criteria = new DealListQueryRepository.Criteria(DEFAULT_USER_ID,
                 sourceIds == null || sourceIds.isEmpty() ? null : sourceIds,
                 rawShopNames, categories, queryTerms, excludeKeywords,
-                interestKeywords.stream().map(k -> k.getKeyword().toLowerCase(Locale.ROOT)).toList(), hideEnded);
+                Boolean.FALSE.equals(interestOnly) ? List.of() : interestKeywords.stream().map(k -> k.getKeyword().toLowerCase(Locale.ROOT)).toList(), hideEnded);
         long total = dealListQueryRepository.countCards(criteria);
         List<Long> cardKeys = dealListQueryRepository.findCardKeys(criteria, (long) page * size, size);
 
@@ -99,6 +107,15 @@ public class DealService {
                 .toList();
         int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / size);
         return new DealListResponse(items, new PageMetaResponse(page, size, total, totalPages, (long) page + 1 < totalPages));
+    }
+
+    @Transactional(readOnly = true)
+    public InterestUpdates interestUpdates(long after) {
+        List<String> interests = lowerKeywords(KeywordType.INTEREST);
+        if (interests.isEmpty()) return new InterestUpdates(false, 0, 0);
+        var criteria = new DealListQueryRepository.Criteria(DEFAULT_USER_ID, null, null, null,
+                List.of(), lowerKeywords(KeywordType.EXCLUDE), interests, false);
+        return dealListQueryRepository.interestUpdates(criteria, after);
     }
 
     /** 카드 키 순서대로 구성원을 읽어 카드로 만든다. 구성원은 목록 조건을 만족하는 Deal만 포함한다. */
@@ -135,6 +152,10 @@ public class DealService {
      */
     @Transactional(readOnly = true)
     DealListResponse findDealsInMemory(int page, int size, String sort, List<Long> sourceIds, String category, String query, List<String> shopNames, boolean hideEnded) {
+        return findDealsInMemory(page, size, sort, sourceIds, category, query, shopNames, hideEnded, null);
+    }
+
+    private DealListResponse findDealsInMemory(int page, int size, String sort, List<Long> sourceIds, String category, String query, List<String> shopNames, boolean hideEnded, Boolean interestOnly) {
         DealCategory selectedCategory = parseCategory(category);
         List<String> queryTerms = queryTerms(query);
         var selectedShops = shopNames == null ? java.util.Set.<String>of() : shopNames.stream()
@@ -154,7 +175,8 @@ public class DealService {
                 .filter(group -> group.members().stream().anyMatch(deal -> (selectedCategory == null || DealCategory.from(deal) == selectedCategory)))
                 .filter(group -> group.members().stream().anyMatch(deal -> matchesQuery(deal, queryTerms)))
                 .filter(group -> group.members().stream().noneMatch(deal -> containsAnyKeyword(deal, excludeKeywords)))
-                .filter(group -> interestKeywords.isEmpty()
+                .filter(group -> Boolean.FALSE.equals(interestOnly)
+                        || (interestOnly == null && interestKeywords.isEmpty())
                         || group.members().stream().anyMatch(deal -> containsAnyKeyword(deal, interestKeywords)))
                 .sorted(groupComparator(sort))
                 .toList();

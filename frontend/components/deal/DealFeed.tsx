@@ -12,7 +12,7 @@ import { CategoryGrid } from "./CategoryGrid";
 import { DealList } from "./DealList";
 import { SortBar } from "./SortBar";
 import { useReadDeals } from "./use-read-deals";
-import { getDealCategories, getDeals, type DealListParams } from "@/lib/api";
+import { getInterestUpdates, getDealCategories, getDeals, type DealListParams } from "@/lib/api";
 import { newDeals } from "@/lib/deal-pages";
 import { formatRelativeTime } from "@/lib/format";
 import type { DealCategory, DealSummary, PageMeta } from "@/lib/api-types";
@@ -108,6 +108,7 @@ function FilteredDealFeed({ deals, meta, loadFailed, listParams, categories, act
   const [refreshError, setRefreshError] = useState(false);
   const [resumeReady, setResumeReady] = useState(false);
   const refreshGeneration = useRef(0);
+  const restoredList = useRef(false);
   const pendingPosition = useRef<ListSnapshot | null>(null);
   const readDeals = useReadDeals();
 
@@ -117,6 +118,7 @@ function FilteredDealFeed({ deals, meta, loadFailed, listParams, categories, act
       const saved = takeListSnapshot(listHref, resumeId);
       setResumeReady(true);
       if (!saved || loadFailed) return;
+      restoredList.current = true;
       pendingPosition.current = saved;
       setFirstPageDeals(saved.deals);
       setExtraDeals([]);
@@ -208,10 +210,68 @@ function FilteredDealFeed({ deals, meta, loadFailed, listParams, categories, act
   const filterCount = countSearchFilters(new URLSearchParams(searchParams));
   const filtered = filterCount > 0;
   const registeredAt = latestRegisteredAt(allDeals);
+  const interested = listParams.interestOnly === true;
+  const [updates, setUpdates] = useState<Awaited<ReturnType<typeof getInterestUpdates>>>(undefined);
+  useEffect(() => {
+    if (!resumeReady || currentLoadFailed) return;
+    let cancelled = false;
+    const key = "pickdeal:interest:cursor";
+    let after = 0;
+    let initialized = false;
+    try {
+      const value = localStorage.getItem(key);
+      if (value !== null && Number.isSafeInteger(Number(value)) && Number(value) >= 0) {
+        initialized = true;
+        after = Number(value);
+      }
+    } catch { /* 저장소가 차단돼도 목록은 사용할 수 있다. */ }
+    getInterestUpdates(after).then((result) => {
+      if (cancelled || !result) return;
+      const acknowledge = interested && !filtered && !resumeId && !restoredList.current;
+      setUpdates({ ...result, count: initialized && !acknowledge ? result.count : 0 });
+      if (result.configured && (!initialized || acknowledge)) {
+        try {
+          const previous = localStorage.getItem(key);
+          if (previous === null || Number(previous) < result.cursor) {
+            localStorage.setItem(key, String(result.cursor));
+          }
+        } catch { /* 읽기 전용 브라우저 */ }
+      }
+    }).catch(() => { /* 배지 조회 실패는 목록에 영향을 주지 않는다. */ });
+    return () => { cancelled = true; };
+  }, [resumeReady, currentLoadFailed, interested, filtered, resumeId]);
+
+  function tabHref(interest: boolean) {
+    const next = new URLSearchParams(searchParams);
+    next.delete("resume");
+    next.delete("page");
+    if (interest) next.set("interest", "true");
+    else next.delete("interest");
+    return next.size ? `/?${next}` : "/";
+  }
 
   return (
     <div className="space-y-4">
-      <h1 className="sr-only">핫딜 목록</h1>
+      <h1 className="sr-only">{interested ? "관심 딜" : "핫딜 목록"}</h1>
+      <nav aria-label="핫딜 보기" className="flex gap-5 border-b border-border">
+        {[false, true].map((interest) => (
+          <Link key={String(interest)} href={tabHref(interest)} scroll={false}
+            aria-current={interested === interest ? "page" : undefined}
+            className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-1 text-sm font-semibold transition-colors ${
+              interested === interest ? "border-brand text-brand" : "border-transparent text-fg-muted hover:text-fg"
+            }`}>
+            {interest ? "관심 딜" : "전체 핫딜"}
+            {interest && updates && updates.count > 0 && (
+              <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs tabular-nums text-brand">
+                <span className="sr-only">새 관심 딜 </span>{updates.count}<span className="sr-only">건</span>
+              </span>
+            )}
+          </Link>
+        ))}
+      </nav>
+      {interested && filtered && !!updates?.count && (
+        <p className="text-xs text-fg-muted">새 관심 딜 건수는 검색·필터 적용 전 기준입니다. 조건을 초기화하면 확인 처리됩니다.</p>
+      )}
       <div className="space-y-3">
         {filters}
         {currentCategories.length > 0 && (
@@ -279,11 +339,14 @@ function FilteredDealFeed({ deals, meta, loadFailed, listParams, categories, act
       ) : (
         <div className="space-y-3 rounded-xl border border-dashed border-border px-4 py-12 text-center">
           <p className="text-sm text-fg-muted">
-            {filtered ? "선택한 검색·필터 조건에 맞는 핫딜이 없어요." : "현재 표시할 핫딜이 없어요."}
+            {interested && updates?.configured === false
+              ? "등록된 관심 키워드가 없어요."
+              : filtered ? "선택한 검색·필터 조건에 맞는 핫딜이 없어요."
+              : interested ? "관심 키워드와 일치하는 딜이 없어요." : "현재 표시할 핫딜이 없어요."}
           </p>
           {!READ_ONLY && (
             <p className="text-xs leading-relaxed text-fg-muted">
-              관심·제외 키워드와 출처 표시 설정도 목록에 적용됩니다.
+              제외 키워드와 출처 표시 설정도 목록에 적용됩니다.
               <br />키워드 관리와 출처 표시 설정을 확인해 주세요.
             </p>
           )}

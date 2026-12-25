@@ -29,6 +29,7 @@ export function listLocation(value?: string, includeResume = true): string {
       if (item) output.append(key, item);
     }
   }
+  if (input.get("interest") === "true") output.set("interest", "true");
   const resume = input.get("resume");
   if (includeResume && resume && /^[1-9]\d*$/.test(resume) && Number.isSafeInteger(Number(resume))) {
     output.set("resume", resume);

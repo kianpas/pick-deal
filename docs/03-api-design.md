@@ -101,6 +101,7 @@ GET /api/v1/deals
 | `sort` | enum | N | `latest` | `latest`(게시 최신순) \| `discount`(할인율 높은순) |
 | `sourceId` | long[] | N | - | 특정 출처만 필터(미지정 시 표시 상태 출처 전체) |
 | `shopName` | string[] | N | - | 반복 파라미터로 판매처 복수 선택(OR). 등록된 별칭은 대표 이름으로 비교하며 미등록 이름은 대소문자 포함 정확히 일치. 미지정은 전체 |
+| `interestOnly` | boolean | N | 생략 | 전체 탭은 `false`, 관심 탭은 `true`. 생략 시 기존 관심 필터 정책 적용 |
 | `hideEnded` | boolean | N | `false` | `true`이면 표시/조회 조건을 통과한 그룹에 ACTIVE 구성원이 없는 카드를 제외. 페이지네이션 전에 적용 |
 | `category` | string | N | - | 픽딜 분류 코드: PC, DIGITAL, FOOD, LIVING, FASHION, GAME, BENEFIT, ETC |
 | `q` | string | N | - | 추가 검색어(제목·저장된 본문에서 공백으로 구분한 모든 단어 포함, 선택) |
@@ -109,11 +110,13 @@ API는 `latest`와 `discount`를 모두 지원한다. 현재 홈 UI는 수집 �
 
 > 요청 `category`는 위 코드만 허용하며 미지정·빈 값은 전체다. 기존 분류명 URL과 알 수 없는 코드는 400 / BAD_REQUEST로 처리하며 호환 변환하지 않는다. 응답 `category`는 기존 저장값을 유지하고, `categoryCode`·`categoryName`으로 조회용 분류를 제공한다. 목록 응답은 대표 Deal, 상세 응답은 요청한 Deal 기준이다.
 
-서버 측 자동 적용 규칙(쿼리 파라미터와 무관, `docs/01` 3.2 준수):
+서버 측 목록 필터 규칙(`docs/01` 3.2 준수):
 
 1. 사용자가 **숨김 처리한 출처**의 딜은 제외한다.
 2. **제외 키워드**가 제목/요약에 포함된 딜은 제외한다.
-3. **관심 키워드**가 1개 이상 등록되어 있으면, 관심 키워드를 포함하는 딜만 노출한다.
+3. **관심 키워드** — GET /api/v1/deals의 선택 파라미터 `interestOnly=false`는 일치 여부와 무관하게 전체를 반환하고, `true`는 일치하는 카드만 반환한다(미등록 시 0건). 생략하면 기존 클라이언트를 위해 등록된 경우에만 관심 필터를 적용한다. 두 정렬 모두 제외·출처 조건과 matchedKeywords는 유지한다.
+
+> GET /api/v1/deals/interest-updates?after=0 — 브라우저별 신규 표시용 조회. after는 0 이상인 이전 커서다. ApiResponse의 data에 configured(관심 키워드 등록 여부), count(검색·선택 필터 전 신규 관심 카드 수), cursor(신규 카드 중 가장 큰 기준 ID, 없으면 0)를 반환한다. 숨긴 출처와 제외 키워드를 적용한 카드별 최소 Deal ID가 after보다 클 때만 센다. 클라이언트는 커서를 감소시키지 않는다. ID 발급 순서 기준이므로 동시 등록의 커밋 순서와 다를 수 있고, 기존 글의 키워드 변경을 개별 읽음으로 추적하지 않는다.
 
 출처 표시/`sourceId`/`shopName` 조건을 통과한 Deal을 먼저 `DealGroup` 단위로 묶고, 검색어·카테고리·키워드는 그룹 구성원 중 일치하는 항목이 있는지 확인한다. 대표 카드와 출처 수 역시 이 조건을 통과한 구성원 기준이다. 제외 키워드는 구성원 하나라도 일치하면 그룹 전체를 제외한다. 정렬과 페이지네이션은 그룹화 다음에 적용하므로 `meta.totalElements`는 원본 게시글 수가 아니라 실제 카드 수다.
 

@@ -121,6 +121,30 @@ class DealServiceTest {
                 .singleElement().satisfies(item -> assertThat(item.matchedKeywords()).isEmpty());
     }
 
+    @Test
+    void interestTabsSeparateFilteringFromHighlighting() {
+        keywordRepository.deleteAll();
+        Source source = sourceRepository.save(new Source("관심탭", "https://tabs.example", "tabs", true));
+        var ids = List.of(source.getId());
+        saveSearchDeal(source, "other", "모니터", null);
+        assertThat(dealService.findDeals(0, 20, "latest", ids, null, null, null, false, true).items()).isEmpty();
+        assertThat(dealService.interestUpdates(0).configured()).isFalse();
+        keywordRepository.save(new Keyword(DEFAULT_USER_ID, KeywordType.INTEREST, "testSSD"));
+        keywordRepository.save(new Keyword(DEFAULT_USER_ID, KeywordType.EXCLUDE, "중고"));
+        Deal match = saveSearchDeal(source, "hit", "testssd", null);
+        saveSearchDeal(source, "excluded", "중고 testssd", null);
+        for (String sort : List.of("latest", "discount")) {
+            var all = dealService.findDeals(0, 20, sort, ids, null, null, null, false, false);
+            assertThat(all.items()).hasSize(2);
+            assertThat(all.items()).anyMatch(item -> item.matchedKeywords().contains("testSSD"));
+            assertThat(dealService.findDeals(0, 20, sort, ids, null, null, null, false, true).items())
+                    .extracting(DealSummaryResponse::id).containsExactly(match.getId());
+        }
+        var updates = dealService.interestUpdates(0);
+        assertThat(updates.count()).isEqualTo(1);
+        assertThat(dealService.interestUpdates(updates.cursor()).count()).isZero();
+    }
+
     private Deal saveSearchDeal(Source source, String externalId, String title, String description) {
         OffsetDateTime now = OffsetDateTime.now();
         return dealRepository.save(new Deal(source, title, description, 1000L, null, null, "KRW",

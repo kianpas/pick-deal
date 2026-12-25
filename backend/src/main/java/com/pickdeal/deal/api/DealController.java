@@ -4,6 +4,7 @@ import com.pickdeal.common.response.ApiResponse;
 import com.pickdeal.deal.application.DealService;
 import com.pickdeal.deal.dto.DealDetailResponse;
 import com.pickdeal.deal.dto.DealCategoryResponse;
+import com.pickdeal.deal.dto.InterestUpdates;
 import com.pickdeal.deal.dto.DealListResponse;
 import com.pickdeal.deal.dto.DealSummaryResponse;
 import jakarta.validation.constraints.Max;
@@ -35,11 +36,17 @@ public class DealController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "false") boolean hideEnded,
+            @RequestParam(required = false) Boolean interestOnly,
             @RequestParam MultiValueMap<String, String> queryParams
     ) {
         // 판매처 이름에 쉼표가 있어도 분리하지 않고 반복 파라미터만 읽는다.
-        DealListResponse response = dealService.findDeals(page, size, sort, sourceId, category, q, queryParams.get("shopName"), hideEnded);
+        DealListResponse response = dealService.findDeals(page, size, sort, sourceId, category, q, queryParams.get("shopName"), hideEnded, interestOnly);
         return ApiResponse.success(response.items(), response.meta());
+    }
+
+    @GetMapping("/interest-updates")
+    public ApiResponse<InterestUpdates> interestUpdates(@RequestParam(defaultValue = "0") @Min(0) long after) {
+        return ApiResponse.success(dealService.interestUpdates(after));
     }
 
     @GetMapping("/categories")

@@ -1,5 +1,7 @@
 package com.pickdeal.deal.domain;
 
+import com.pickdeal.deal.dto.InterestUpdates;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import java.util.ArrayList;
@@ -59,6 +61,16 @@ public class DealListQueryRepository {
             List<String> interestKeywords,
             boolean hideEnded
     ) {
+    }
+
+    // 기존 카드에 다른 출처가 추가돼도 다시 세지 않도록 최초 구성원 ID를 기준으로 한다.
+    public InterestUpdates interestUpdates(Criteria criteria, long after) {
+        QueryParams params = new QueryParams();
+        String sql = "select count(*), coalesce(max(first_id), 0) from (" + cardsSql(criteria, params)
+                + ") cards where first_id > :after";
+        params.addValue("after", after);
+        Object[] row = (Object[]) params.bind(entityManager.createNativeQuery(sql)).getSingleResult();
+        return new InterestUpdates(true, ((Number) row[0]).longValue(), ((Number) row[1]).longValue());
     }
 
     public long countCards(Criteria criteria) {
@@ -127,9 +139,9 @@ public class DealListQueryRepository {
         }
 
         return """
-                select e.card_key, max(e.posted_at) as latest
+                select e.card_key, min(e.id) as first_id, max(e.posted_at) as latest
                 from (
-                    select d.posted_at, d.status, d.title, d.description, d.category, s.code as source_code,
+                    select d.id, d.posted_at, d.status, d.title, d.description, d.category, s.code as source_code,
                            case when d.group_id is null then -d.id else d.group_id end as card_key
                     from deal d
                     join source s on s.id = d.source_id

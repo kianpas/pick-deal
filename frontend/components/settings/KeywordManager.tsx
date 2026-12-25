@@ -9,7 +9,7 @@ import type { KeywordItem, KeywordType } from "@/lib/api-types";
  * 관심/제외 키워드 관리(추가·삭제). 백엔드 DB가 SSOT다.
  * 초기 목록은 서버(page.tsx)에서 받아 props로 주입하고, 이후 변경은 API 호출 + 로컬 상태로 반영한다.
  *
- * - 관심(INTEREST): 하나 이상 등록되면 이를 포함하는 딜만 노출
+ * - 관심(INTEREST): 관심 딜 탭에서만 일치하는 글로 제한
  * - 제외(EXCLUDE): 포함되면 딜을 숨김 (docs/01 §3.2)
  */
 export function KeywordManager({ initialKeywords }: { initialKeywords: KeywordItem[] }) {
@@ -104,7 +104,7 @@ export function KeywordManager({ initialKeywords }: { initialKeywords: KeywordIt
       {/* 관심 키워드 */}
       <KeywordSection
         title="관심 키워드"
-        hint="하나 이상 등록하면 이 단어가 포함된 딜만 보여요."
+        hint="전체 목록에서는 일치한 키워드를 표시하고, 관심 딜에서는 해당 글만 보여요."
         items={interest}
         accent="brand"
         onDelete={handleDelete}
