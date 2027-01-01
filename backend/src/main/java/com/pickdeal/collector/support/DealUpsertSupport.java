@@ -162,8 +162,9 @@ public class DealUpsertSupport {
                     }
                     existing.markSeen(now);
                     if (collected.detail() == CollectedDeal.Detail.SUCCEEDED) {
-                        existing.fillFromDetail(collected.rawTitle(), collected.thumbnailUrl());
+                        existing.fillThumbnail(collected.thumbnailUrl());
                     }
+                    existing.updateTitle(collected.rawTitle());
                     recordDetail(existing, collected, now);
                     existing.updateTitleNormHash(
                             DealMatchNormalizer.titleHash(existing.getTitle(), existing.getShopName(), existing.getPrice()));

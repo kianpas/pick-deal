@@ -65,7 +65,7 @@ class CoolenjoyCollectServiceTest {
         assertThat(deal.getPrice()).isEqualByComparingTo("36660");
         assertThat(deal.getThumbnailUrl()).isEqualTo("https://coolenjoy.net/data/original.jpg");
         assertThat(deal.getProductUrl()).isEqualTo("https://shop.example/product");
-        assertThat(deal.getTitle()).isEqualTo("RSS 원본 제목");
+        assertThat(deal.getTitle()).isEqualTo("[옥션] 아이더 신상 공용 플리스 자켓 36,660원 (무배)");
     }
 
     @Test void suspendsCallerTransactionForBothHttpRequestsAndStoresEnrichedDeal() throws Exception {

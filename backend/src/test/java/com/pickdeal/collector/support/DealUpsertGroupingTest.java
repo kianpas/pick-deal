@@ -94,7 +94,7 @@ class DealUpsertGroupingTest {
     }
 
     @Test
-    @DisplayName("뒤늦은 상세는 빈 썸네일과 잘린 제목만 채우고 온전한 값은 덮어쓰지 않는다")
+    @DisplayName("뒤늦은 상세는 잘린 제목과 빈 썸네일을 채우고 기존 썸네일은 덮어쓰지 않는다")
     void lateDetailFillsOnlyMissingValues() {
         Source source = upsertSupport.findOrRegisterSource("late-detail", "늦은 상세", "https://late.example.com");
         var now = OffsetDateTime.now();
@@ -116,12 +116,34 @@ class DealUpsertGroupingTest {
         assertThat(cut.getThumbnailUrl()).isEqualTo("https://img.example.com/new.jpg");
         assertThat(cut.getCollectedAt()).isEqualTo(now);
         assertThat(cut.getLastSeenAt()).isEqualTo(later);
-        assertThat(full.getTitle()).isEqualTo("[쿠팡] 온전한 제목");
+        assertThat(full.getTitle()).isEqualTo("[쿠팡] 바뀐 제목");
         assertThat(full.getThumbnailUrl()).isEqualTo("https://img.example.com/old.jpg");
-        assertThat(other.getTitle()).isEqualTo("[쿠팡] 앞부분이 다른 제목…");
+        assertThat(other.getTitle()).isEqualTo("[쿠팡] 관계없는 제목");
         dealRepository.flush();
         // 상품 링크가 없는 글도 상세를 정상 확인했으면 다시 요청하지 않는다.
         assertThat(upsertSupport.detailTargets(source, List.of(late("cut", "x", null), late("other", "x", null))).pendingIds()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("원문 제목이 바뀌면 재수집에서 따라가고 잘린 목록 제목으로 온전한 제목을 덮어쓰지 않는다")
+    void followsEditedTitleWithoutLosingFullTitle() {
+        Source source = upsertSupport.findOrRegisterSource("edited-title", "제목 수정", "https://edited.example.com");
+        var now = OffsetDateTime.now();
+        upsertSupport.upsertAll(source, List.of(late("edit", "1", null)), now);
+        Deal deal = dealRepository.findBySourceIdAndExternalId(source.getId(), "edit").orElseThrow();
+        String placeholderHash = deal.getTitleNormHash();
+
+        upsertSupport.upsertAll(source, List.of(late("edit", "스팀 테스트 게임 30% 할인 이벤트", null)), now.plusMinutes(20));
+        assertThat(deal.getTitle()).isEqualTo("[쿠팡] 스팀 테스트 게임 30% 할인 이벤트");
+        assertThat(deal.getTitleNormHash()).isNotEqualTo(placeholderHash);
+
+        upsertSupport.upsertAll(source, List.of(late("edit", "스팀 테스트 게임 30%…", null)), now.plusMinutes(40));
+        assertThat(deal.getTitle()).isEqualTo("[쿠팡] 스팀 테스트 게임 30% 할인 이벤트");
+
+        // 상세에서만 판매몰을 확인한 글은 말머리 차이로 제목이 바뀌지 않는다.
+        upsertSupport.upsertAll(source, List.of(new CollectedDeal("edit", "https://late.example.com/edit", null,
+                "스팀 테스트 게임 30% 할인 이벤트", 1_000L, null, null, null, false, now)), now.plusMinutes(60));
+        assertThat(deal.getTitle()).isEqualTo("[쿠팡] 스팀 테스트 게임 30% 할인 이벤트");
     }
 
     private static CollectedDeal late(String id, String title, String thumbnail) {
