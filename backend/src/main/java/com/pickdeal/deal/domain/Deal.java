@@ -212,15 +212,29 @@ public class Deal extends BaseTimeEntity {
         this.detailAttempts++;
     }
 
-    /** 뒤늦게 확인한 상세로 비어 있는 썸네일과 목록에서 잘린 제목만 채운다. 온전한 기존 값은 유지한다. */
-    public void fillFromDetail(String fullTitle, String thumbnailUrl) {
+    /** 뒤늦게 확인한 상세로 비어 있는 썸네일만 채운다. 기존 썸네일은 유지한다. */
+    public void fillThumbnail(String thumbnailUrl) {
         if (this.thumbnailUrl == null || this.thumbnailUrl.isBlank()) {
             this.thumbnailUrl = thumbnailUrl;
         }
-        if (isTruncated(title) && fullTitle != null && !isTruncated(fullTitle)
-                && fullTitle.startsWith(withoutEllipsis(title))) {
-            this.title = fullTitle;
+    }
+
+    /**
+     * 작성자가 원문 제목을 고치면 따라간다. 임시 제목("1")으로 먼저 올리고 나중에 고치는 글이 있다.
+     * 목록에서 잘린 제목은 저장된 제목과 앞부분이 같으면 같은 제목으로 보고 온전한 값을 유지한다.
+     * 판매몰 말머리는 목록과 상세에서 다르게 확인될 수 있어 비교에서 제외한다.
+     */
+    public void updateTitle(String observed) {
+        String current = withoutStorePrefix(title);
+        String next = withoutStorePrefix(observed);
+        boolean same = isTruncated(next) ? current.startsWith(withoutEllipsis(next)) : current.equals(next);
+        if (!same) {
+            this.title = observed;
         }
+    }
+
+    private static String withoutStorePrefix(String value) {
+        return value.replaceFirst("^\\[[^\\]]+]\\s*(?=\\S)", "");
     }
 
     private static boolean isTruncated(String value) {
